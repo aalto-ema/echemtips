@@ -2,11 +2,6 @@ name: Windows application preview
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ["echemtips/**", "packaging/windows/**", "scripts/build_windows_app.py", "scripts/export_app_icons.py", "pyproject.toml", ".github/workflows/windows-app.yml"]
-  pull_request:
-    paths: ["echemtips/**", "packaging/windows/**", "scripts/build_windows_app.py", "scripts/export_app_icons.py", "pyproject.toml", ".github/workflows/windows-app.yml"]
 
 permissions:
   contents: read
@@ -75,5 +70,5 @@ jobs:
         with:
           name: echemtips-windows-preview-${{ github.sha }}
           path: build/windows-preview/artifacts/
-          retention-days: 14
+          retention-days: 7
           if-no-files-found: error
