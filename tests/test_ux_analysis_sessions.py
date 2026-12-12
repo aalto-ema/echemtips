@@ -57,6 +57,31 @@ class AnalysisSessionTests(unittest.TestCase):
                 self.assertTrue(window.cycle_tree.selectedItems())
             finally: window.close()
 
+    def test_large_cycle_pages_and_irregular_selection(self):
+        from dataclasses import replace
+        with tempfile.TemporaryDirectory() as folder:
+            window = AnalysisWindow(write_scan(folder))
+            try:
+                self.wait(window)
+                first=window.cycles[0]
+                window.cycles=[replace(first,pixel=i) for i in range(1200)]
+                window._peaks={}
+                window._refresh_cv_view()
+                self.assertEqual(window.cycle_page.maximum(),3)
+                window.cycle_page.setValue(3)
+                self.assertEqual(window.cycle_tree.topLevelItemCount(),201)
+                window.cycle_search.setText("Hop 1200")
+                self.assertEqual(window._matches,[1199])
+                window.cycle_search.clear()
+                window.cycles=[first]
+                window._refresh_cv_view()
+                plot=window.map_panel.map
+                plot.set_data({(0,0):1,(1,1):2,(2,2):3},3,3,x_values=[20,48,80],y_values=[20,34,80],
+                              view_mode="circular",footprint_diameter_um=2)
+                self.assertEqual(plot.cell_at(48,34),(1,1))
+                self.assertIsNone(plot.cell_at(36.39,24.59))
+            finally: window.close()
+
     def test_geometry_rounding(self):
         """Center/size entry preserves requested bounds and reports usable counts."""
         from echemtips.scan_geometry_ui import grid_geometry

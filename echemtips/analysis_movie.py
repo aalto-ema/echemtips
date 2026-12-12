@@ -44,6 +44,8 @@ def render_frame(frames, index, palette, limits, width=960, height=720):
     xs=sorted({v[0] for v in frames.coordinates.values()}); ys=sorted({v[1] for v in frames.coordinates.values()})
     spacing=frames.recipe.get('cell_spacing_um',(1.,1.))
     dx=min(np.diff(xs)) if len(xs)>1 else spacing[0]; dy=min(np.diff(ys)) if len(ys)>1 else spacing[1]
+    if frames.recipe.get("adaptive"):
+        dx=dy=max(1.,min(np.ptp(xs),np.ptp(ys))/25)
     xmin,xmax=xs[0]-dx/2,xs[-1]+dx/2; ymin,ymax=ys[0]-dy/2,ys[-1]+dy/2
     scale=min(650/(xmax-xmin),480/(ymax-ymin)); w=(xmax-xmin)*scale; h=(ymax-ymin)*scale
     left=85+(650-w)/2; top=115+(480-h)/2
@@ -55,7 +57,14 @@ def render_frame(frames, index, palette, limits, width=960, height=720):
         color=QtGui.QColor(*[int(v) for v in lut[idx][:3]])
         x=left+(point["x_um"]-dx/2-xmin)*scale
         y=top+(ymax-point["y_um"]-dy/2)*scale
-        p.fillRect(QtCore.QRectF(x,y,dx*scale,dy*scale),color)
+        box=QtCore.QRectF(x,y,dx*scale,dy*scale)
+        if frames.recipe.get("adaptive"):
+            p.setPen(QtCore.Qt.PenStyle.NoPen)
+            p.setBrush(color)
+            p.drawEllipse(box)
+        else:
+            p.fillRect(box,color)
+    p.setBrush(QtCore.Qt.BrushStyle.NoBrush)
     p.setPen(QtGui.QColor("#18323e")); p.drawRect(QtCore.QRectF(left,top,w,h))
     for fraction in (0.,.5,1.):
         p.drawText(QtCore.QPointF(left+fraction*w-14,top+h+23),f"{xmin+fraction*(xmax-xmin):.3g}")
@@ -322,7 +331,7 @@ class MoviePanel(QtWidgets.QWidget):
         from .analysis_crop import grid_spacing
         self.map.cell_spacing_um = frames.recipe.get('cell_spacing_um',grid_spacing(frames.coordinates.values()))
         adaptive = (self.dataset.metadata.get("scan_grid") or {}).get("path") == "adaptive"
-        self.map.set_data({(yi[p["y_um"]],xi[p["x_um"]]):p["value"] for p in points},len(ys),len(xs),x_values=xs, y_values=ys, view_mode="circular" if adaptive else "square")
+        self.map.set_data({(yi[p["y_um"]],xi[p["x_um"]]):p["value"] for p in points},len(ys),len(xs),x_values=xs, y_values=ys, view_mode="circular" if adaptive else "square", footprint_diameter_um=max(1.,min(np.ptp(xs),np.ptp(ys))/25) if adaptive else 1.)
         self.map.export_context = {**frames.recipe, 'frame_index':index, 'frame_axis_value':float(frames.axis[index])}
         unit="V" if frames.recipe["kind"]=="CV potential" else "s from surface-program start" if frames.recipe["kind"]=="I–t time" else "s from cycle start"
         reference=frames.recipe.get('potential_reference')

@@ -244,7 +244,8 @@ def prepare_frames(dataset, selections, *, channel="current1_na", kind="CV poten
     values=np.full_like(sums,np.nan); np.divide(sums,counts,out=values,where=counts>0)
     if not np.isfinite(values).any(): raise AnalysisError("No samples cross the requested frame range.")
     result = MapFrames(axis,values,pixels,coordinates,
-        dict(channel=channel,kind=kind,cycle=cycle,leg=leg,waveform=(dataset.metadata.get("parameters") or {}).get("waveform", "CV"),excluded_pixels=sorted(excluded),
+        dict(channel=channel,kind=kind,cycle=cycle,leg=leg,
+             adaptive=(dataset.metadata.get("scan_grid") or {}).get("path")=="adaptive",waveform=(dataset.metadata.get("parameters") or {}).get("waveform", "CV"),excluded_pixels=sorted(excluded),
              source=str(dataset.path),polarity=(dataset.metadata.get("settings") or {}).get("polarity_convention","unspecified"),
              smoothing=dataset.metadata.get("analysis_processing"),
              potential_reference=dataset.metadata.get('analysis_reference'),

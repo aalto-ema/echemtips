@@ -74,6 +74,13 @@ def export_plot_csv(plot):
     try:
         data = snapshot(plot); dataset = _dataset(plot)
         if dataset is None: raise ValueError('Open a recording before exporting plot data.')
+        if data.cells:
+            xs,ys = data.context.get("factor_levels",(data.xs,data.ys))
+            rows = ((xs[c],ys[r],v) for (r,c),v in sorted(data.cells.items()))
+            export_result(plot,dataset,rows,("x","y","value"),
+                          dict(scope="Displayed map cells",x_label=data.xlabel,y_label=data.ylabel,
+                               quantity=data.quantity,selection=data.context),"_cells")
+            return
         recipe = dict(scope='Displayed series, full resolution; includes any original-data overlays',
                       x_label=data.xlabel, y_label=data.ylabel, selection=data.context)
         export_result(plot, dataset, plot_rows(data), ('series_id', 'series', 'sample', 'x', 'y'), recipe, '_plot')
@@ -284,5 +291,11 @@ def export_figure(plot):
 def install_map_export(plot):
     """Add publication export to an analysis heatmap without crowding its axes."""
     bar=Q.QHBoxLayout(); bar.addStretch()
-    control=Q.QPushButton('Export figure…'); control.clicked.connect(lambda: export_figure(plot))
+    control=Q.QToolButton()
+    control.setText("Export…")
+    control.setPopupMode(Q.QToolButton.ToolButtonPopupMode.InstantPopup)
+    menu=Q.QMenu(control)
+    menu.addAction("Publication figure…",lambda: export_figure(plot))
+    menu.addAction("Displayed cells as CSV…",lambda: export_plot_csv(plot))
+    control.setMenu(menu)
     bar.addWidget(control); plot.layout().insertLayout(0,bar)

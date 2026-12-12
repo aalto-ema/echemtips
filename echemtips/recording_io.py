@@ -66,30 +66,36 @@ class H5Stream:
         self.file.close()
 
 
+def _read_header(f):
+    """Validate native schema and identify the last readable metadata slot."""
+    if f.attrs.get("format") != "eChemTips/1":
+        raise ValueError("Unsupported HDF5 recording format")
+    columns = tuple(json.loads(f.attrs["columns"]))
+    count = int(f.attrs["committed"])
+    data = f["samples"]
+    if not 0 <= count <= len(data) or data.ndim != 2 or data.shape[1] != len(columns) or "elapsed_s" not in columns:
+        raise ValueError("Invalid sample shape or committed row count")
+    active = int(f.attrs["slot"])
+    for slot in (active, 1-active):
+        try:
+            metadata = json.loads(f[f"metadata_{slot}"][:].tobytes())
+            if isinstance(metadata,dict) and metadata.get("status"):
+                break
+        except (OSError, KeyError, ValueError):
+            continue
+    else:
+        raise ValueError("Both native metadata checkpoints are unavailable")
+    metadata["sample_count"] = count
+    return columns, count, metadata
+
+
 def read_native(path):
     """Read committed rows and the matching recording schema."""
-    with _library().File(path, "r") as f:
-        if f.attrs.get("format") != "eChemTips/1":
-            raise ValueError("Unsupported HDF5 recording format")
-        columns = tuple(json.loads(f.attrs["columns"]))
-        count = int(f.attrs["committed"])
-        data = f["samples"]
-        if not 0 <= count <= len(data) or data.ndim != 2 or data.shape[1] != len(columns) or "elapsed_s" not in columns:
-            raise ValueError("Invalid sample shape or committed row count")
-        active = int(f.attrs["slot"])
-        for slot in (active, 1-active):
-            try:
-                metadata = json.loads(f[f"metadata_{slot}"][:].tobytes())
-                if isinstance(metadata,dict) and metadata.get("status"):
-                    break
-            except (OSError, KeyError, ValueError):
-                continue
-        else:
-            raise ValueError("Both native metadata checkpoints are unavailable")
-        metadata["sample_count"] = count
-        rows = data[:count]
-        recover_progress(path, columns, rows, metadata)
-        return columns, rows, metadata
+    with _library().File(path,"r") as f:
+        columns,count,metadata=_read_header(f)
+        rows=f["samples"][:count]
+    recover_progress(path,columns,rows,metadata)
+    return columns,rows,metadata
 
 
 def export_raw(source, target):
@@ -98,14 +104,18 @@ def export_raw(source, target):
     sidecar = target.with_suffix(".json")
     if target.exists() or sidecar.exists():
         raise ValueError("Choose a new name for both output files.")
-    columns, rows, meta = read_native(source)
     created = []
     try:
-        with target.open("x", encoding="utf-8", newline="") as out:
-            created.append(target)
-            writer = csv.writer(out)
-            writer.writerow(columns)
-            writer.writerows(rows)
+        with _library().File(source,"r") as f:
+            columns,count,meta=_read_header(f)
+            with target.open("x", encoding="utf-8", newline="") as out:
+                created.append(target)
+                writer = csv.writer(out)
+                writer.writerow(columns)
+                for first in range(0,count,8192):
+                    writer.writerows(f["samples"][first:min(first+8192,count)])
+            recover_progress(source,columns,f["samples"],meta,count)
+            meta.update(storage="CSV + JSON",exported_from="HDF5")
         with sidecar.open("x", encoding="utf-8") as out:
             created.append(sidecar)
             json.dump(meta,out,indent=2)
@@ -130,14 +140,14 @@ def _entries(path):
             yield entry
 
 
-def recover_progress(path, columns, matrix, metadata):
+def recover_progress(path, columns, matrix, metadata, count=None):
     """Read partial checkpoints in memory. Never change raw files or infer completion."""
     schema = metadata.get("recording_schema_version", 1)
     if schema not in (1, 2):
         metadata.setdefault("analysis_warnings", []).append("Unknown metadata version. Verify all program settings.")
     if metadata.get("status") not in ("running","error"):
         return
-    count = len(matrix)
+    if count is None: count = len(matrix)
     params = metadata.get("parameters") or {}
     metadata["sample_count"] = count
     warnings = metadata.setdefault("analysis_warnings", [])
@@ -157,7 +167,7 @@ def recover_progress(path, columns, matrix, metadata):
             if "marker_result" in entry:
                 params["marker_result"] = entry["marker_result"]
         if "attempts" in params and "scan_pixel" in columns:
-            ids = set(np.unique(matrix[:,columns.index("scan_pixel")]))
+            ids = set(np.unique(matrix[:count,columns.index("scan_pixel")]))
             attempts = {a["scan_pixel"]:a for a in params["attempts"]}
             for item in _entries(Path(path).with_suffix(".decisions.jsonl")):
                 k = item.get("scan_pixel")

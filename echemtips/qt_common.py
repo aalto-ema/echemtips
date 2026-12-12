@@ -650,13 +650,28 @@ class Heatmap(QtWidgets.QWidget):
             self.footer_stack.setCurrentWidget(self.summary)
         return super().eventFilter(watched, event)
 
+    def cell_at(self, x, y):
+        """Use physical symbol bounds for sparse positions and regular grid cells."""
+        if self.view_mode=="circular":
+            key=min(self.values,key=lambda rc:(self.x_values[rc[1]]-x)**2+(self.y_values[rc[0]]-y)**2,default=None)
+            if key is None: return None
+            row,column=key
+            if math.hypot(self.x_values[column]-x,self.y_values[row]-y)>self.footprint_diameter_um/2:
+                return None
+            return key
+        return (min(range(self.rows), key=lambda i: abs(self.y_values[i]-y)),
+                min(range(self.columns), key=lambda i: abs(self.x_values[i]-x)))
+
     def _show_hover_value(self, scene_position: QtCore.QPointF) -> None:
         if "factor_levels" in getattr(self,"export_context",{}): return
         if not self.plot_item.sceneBoundingRect().contains(scene_position):
             return
         point = self.plot_item.getViewBox().mapSceneToView(scene_position)
-        column = min(range(self.columns), key=lambda index: abs(self.x_values[index] - point.x()))
-        row = min(range(self.rows), key=lambda index: abs(self.y_values[index] - point.y()))
+        key = self.cell_at(point.x(),point.y())
+        if key is None:
+            self.footer_stack.setCurrentWidget(self.summary)
+            return
+        row,column = key
         value = self.values.get((row, column))
         if value is None or not math.isfinite(value):
             self.hover.setText(f"X {self.x_values[column]:.5g} µm · Y {self.y_values[row]:.5g} µm · no data")

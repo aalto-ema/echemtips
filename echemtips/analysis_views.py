@@ -244,6 +244,7 @@ from .analysis_frames import prepare_frames, leg_labels
 class MapPanel(QtWidgets.QWidget):
     """Physical hop statistics and direction-specific CV potential maps."""
     hop_selected = QtCore.Signal(int)
+    changed = QtCore.Signal()
 
     def __init__(self):
         super().__init__()
@@ -327,6 +328,7 @@ class MapPanel(QtWidgets.QWidget):
     def refresh(self, *_args):
         """Render visited physical cells; never fill missing samples with zero."""
         self.points = []
+        self.changed.emit()
         self.crop_button.setText('Crop XY (on)…' if self.crop_bounds else 'Crop XY…')
         self.crop_button.setToolTip(f'XY bounds (µm): {self.crop_bounds}' if self.crop_bounds else 'Full recorded grid')
         cv = self.statistic.currentText() == "CV at potential"
@@ -416,8 +418,9 @@ class MapPanel(QtWidgets.QWidget):
     def _clicked(self, event):
         if not self.points or not self.map.plot_item.getViewBox().sceneBoundingRect().contains(event.scenePos()): return
         pos = self.map.plot_item.getViewBox().mapSceneToView(event.scenePos())
-        column = min(range(len(self.map.x_values)), key=lambda i: abs(self.map.x_values[i] - pos.x()))
-        row = min(range(len(self.map.y_values)), key=lambda i: abs(self.map.y_values[i] - pos.y()))
+        key=self.map.cell_at(pos.x(),pos.y())
+        if key is None: return
+        row,column=key
         x, y = self.map.x_values[column], self.map.y_values[row]
         match = next((p for p in self.points if p["x_um"] == x and p["y_um"] == y), None)
         if match is not None: self.hop_selected.emit(match["scan_pixel"])

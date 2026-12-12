@@ -276,6 +276,7 @@ class SciencePanel(Q.QWidget):
         self.stack.hide()
         for w in (self.view,self.metric,self.x,self.y): w.hide()
         self.note.setText("Choose settings and calculate." if self.channel.count() else "No current channel available.")
+        if hasattr(self.owner,"science"): self.owner._history()
         self.omitted.setText("Excluded scan_pixel IDs · "+(", ".join(map(str,sorted(self.excluded))) or "none"))
 
     def _exclude(self):
@@ -470,7 +471,8 @@ class SciencePanel(Q.QWidget):
             self.map.set_data(cells,len(ys),len(xs),view_mode="square")
         else:
             for side in ("bottom","left"): self.map.plot_item.getAxis(side).setTicks(None)
-            sparse=self.dataset.metadata["scan_grid"].get("path")=="adaptive"
+            sparse=(self.dataset.metadata["scan_grid"].get("path")=="adaptive" or
+                    any(len(axis)>2 and not np.allclose(np.diff(axis),axis[1]-axis[0]) for axis in (xs,ys)))
             diameter=max(.1,min(np.ptp(xs),np.ptp(ys))/32) if sparse else 1.
             self.map.set_data(cells,len(ys),len(xs),x_values=xs,y_values=ys,
                               view_mode="circular" if sparse else "square",footprint_diameter_um=diameter)

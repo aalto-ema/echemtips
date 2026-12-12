@@ -57,7 +57,9 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         from .recent_recordings import RecentRecordings
         file_menu = self.menuBar().addMenu('File')
         file_menu.addAction('Open recording…', self.open_file).setShortcut(QtGui.QKeySequence.StandardKey.Open)
-        file_menu.addAction("Export full HDF5 recording as CSV + JSON…", self._export_native)
+        self.native_action=file_menu.addAction("Export full HDF5 recording as CSV + JSON…", self._export_native)
+        self.native_action.setEnabled(False)
+        self._native_job=None
         self.recent_recordings = RecentRecordings(self, file_menu, self.load_recording)
         self.refresh_files()
         from .seccm_model_dialog import open_model_dialog
@@ -184,6 +186,9 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         side_layout.addWidget(button("Reset processing",self._reset_processing))
         self.context_label = label("No recording selected", "muted", word_wrap=True)
         side_layout.addWidget(self.context_label)
+        self.history=label("", "muted", word_wrap=True)
+        side_layout.addWidget(self.history)
+        self.processing_dock.visibilityChanged.connect(self._history)
         side_layout.addStretch()
         self.processing_pending = label("", "muted")
         side_layout.insertWidget(1,self.processing_pending)
@@ -217,6 +222,8 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         self.map_panel.layout().addWidget(self.linked)
         self.map_panel.layout().addWidget(self.linked.split,1)
         self.menuBar().addMenu("Export").addAction("Analysis report…",lambda:save_report(self))
+        self.tabs.currentChanged.connect(self._lazy_metadata)
+        self.map_panel.changed.connect(self._history)
         self.statusBar().showMessage("Open a recording. Source files are never edited by analysis.")
 
     def _build_raw_tab(self) -> None:
@@ -262,6 +269,11 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         self.cycle_search = QtWidgets.QLineEdit(); self.cycle_search.setPlaceholderText('Filter hop / rate / cycle…')
         self.cycle_search.textChanged.connect(self._filter_cycles)
         summary_layout.addWidget(self.cycle_search)
+        self.cycle_page = QtWidgets.QSpinBox()
+        self.cycle_page.setPrefix("Page ")
+        self.cycle_page.hide()
+        self.cycle_page.valueChanged.connect(self._populate_cycles)
+        summary_layout.addWidget(self.cycle_page)
         summary_layout.addWidget(self.cycle_tree, 1)
         self.cv_detail = label("", "muted", word_wrap=True)
         summary_layout.addWidget(self.cv_detail)
@@ -332,11 +344,22 @@ class AnalysisWindow(QtWidgets.QMainWindow):
             return
         source = self.source_dataset.path
         path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export raw recording", str(source.with_suffix(".csv")), "CSV (*.csv)")
-        if path:
-            try:
-                self.statusBar().showMessage(f"Exported {export_raw(source, path)} and JSON metadata")
-            except (OSError, ValueError, KeyError) as exc:
-                QtWidgets.QMessageBox.warning(self, "Recording export", str(exc))
+        if path and self._native_job is None:
+            from .analysis_movie import Task
+            self.native_action.setEnabled(False)
+            self.statusBar().showMessage("Exporting all recorded samples…")
+            self._native_job=Task(0,lambda _:export_raw(source,path))
+            self._native_job.signals.done.connect(self._native_done)
+            self._pool.start(self._native_job)
+
+    @QtCore.Slot(int,object,str)
+    def _native_done(self,token,path,error):
+        self._native_job=None
+        self.native_action.setEnabled(bool(self.source_dataset and self.source_dataset.path.suffix.lower() in (".h5",".hdf5")))
+        if error:
+            QtWidgets.QMessageBox.warning(self,"Recording export",error)
+        else:
+            self.statusBar().showMessage(f"Exported {path} and JSON metadata")
 
     def open_file(self) -> None:
         """Prompt for one recording and load it into every analysis tab."""
@@ -439,6 +462,8 @@ class AnalysisWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.warning(self, "Recording could not be loaded", error)
             return
         self.dataset, self.cycles, self.groups = bundle
+        self.native_action.setEnabled(self._native_job is None and task.source.path.suffix.lower() in (".h5",".hdf5"))
+        self._peaks = getattr(task,"peaks",{})
         self.source_dataset = task.source
         self.recent_recordings.remember(self.source_dataset.path)
         self.reference_config = dict(task.reference_config)
@@ -467,6 +492,7 @@ class AnalysisWindow(QtWidgets.QMainWindow):
             self.explorer.reference = None
         self._refresh_all()
         self.science.attach(self,not task.reprocessing)
+        self._history()
         for control, text in zip(controls, previous):
             control.setCurrentText(text)
         if task.reprocessing:
@@ -495,6 +521,7 @@ class AnalysisWindow(QtWidgets.QMainWindow):
 
     def _reset_processing(self):
         if not self.source_dataset or self.loading: return
+        self.science.excluded.clear()
         self.map_panel.crop_bounds = self.movie_panel.crop_bounds = None
         self.smoothing_enabled.setChecked(False)
         self.reference_config = {}
@@ -510,6 +537,11 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         selections = self.groups.get("hops", [])
         index = next((i for i, group in enumerate(selections) if group.pixel == pixel), -1)
         self.explorer.selection.setCurrentIndex(index)
+        if self.cycles:
+            index = next((i for i,c in enumerate(self.cycles) if c.pixel==pixel),None)
+            if index is not None:
+                self.cycle_search.clear()
+                self.cycle_page.setValue(index//500+1)
         self.cycle_tree.clearSelection()
         iterator = QtWidgets.QTreeWidgetItemIterator(self.cycle_tree)
         while iterator.value():
@@ -558,13 +590,36 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         self.cv_current.blockSignals(False)
         self._refresh_cv_view()
         self._refresh_table()
-        self.metadata_text.setPlainText(json.dumps(dataset.metadata, indent=2, default=str) if dataset.metadata else "No matching JSON metadata file was found.")
+        self.metadata_text.clear()
+        self._lazy_metadata()
+
+    def _lazy_metadata(self,*_):
+        if self.dataset and self.tabs.currentWidget()==self.metadata_text and self.metadata_text.document().isEmpty():
+            self.metadata_text.setPlainText(json.dumps(self.dataset.metadata,indent=2,default=str) if self.dataset.metadata else "No matching metadata found.")
+
+    def _history(self,*_):
+        if self.dataset is None or not hasattr(self,"science"): return
+        meta=self.dataset.metadata
+        steps=["Original recording"]
+        if meta.get("analysis_condition"): steps.append(meta["analysis_condition"]["name"])
+        ref=meta.get("analysis_reference")
+        if ref: steps.append(f"{ref['target_label']} ({ref['offset_v']:+g} V)")
+        proc=meta.get("analysis_processing")
+        if proc:
+            steps.append(f"{proc['method'].replace('_',' ')} · {proc['window_samples']} points"+
+                         (f" · order {proc['polynomial_order']}" if "polynomial_order" in proc else ""))
+        if self.area_config.get("mode","none")!="none": steps.append("Density · "+self.area_config["mode"])
+        if self.map_panel.crop_bounds: steps.append("Map XY crop (µm) "+str(self.map_panel.crop_bounds))
+        if self.movie_panel.crop_bounds: steps.append("Movie XY crop (µm) "+str(self.movie_panel.crop_bounds))
+        if self.science.excluded: steps.append(f"{len(self.science.excluded)} excluded from metrics")
+        self.history.setText("\n→ ".join(steps))
 
     def _refresh_raw_plot(self, *_args: object) -> None:
         self.explorer.refresh()
 
     def _refresh_cv_view(self, *_args: object) -> None:
-        self.cycle_tree.clear()
+        with QtCore.QSignalBlocker(self.cycle_tree): self.cycle_tree.clear()
+        self.cycle_page.hide()
         if not self.cycles or not self.cv_current.currentText():
             self.cv_plot.set_message("No complete CV cycles detected in this recording")
             self.cv_detail.setText("Raw traces remain available. Add the voltage program for legacy files without CV metadata.")
@@ -577,12 +632,21 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         from .analysis_tools import signal_label, SIGNALS
         unit = SIGNALS[column][1]
         self.cycle_tree.setHeaderLabels(('Cycle', 'Max / ' + unit, 'Min / ' + unit))
-        all_item = QtWidgets.QTreeWidgetItem(("All", "", ""))
+        self._filter_cycles()
+
+    def _populate_cycles(self,*_):
+        with QtCore.QSignalBlocker(self.cycle_tree): self.cycle_tree.clear()
+        if not self.cycles or not self.cv_current.currentText(): return
+        column = CURRENT_COLUMNS[self.cv_current.currentText()]
+        peaks = getattr(self,"_peaks",{}).get(column)
+        offset = (self.cycle_page.value()-1)*500
+        all_item = QtWidgets.QTreeWidgetItem(("All matches" if self.cycle_search.text() else "All", "", ""))
         all_item.setData(0, QtCore.Qt.ItemDataRole.UserRole, -1)
         self.cycle_tree.addTopLevelItem(all_item)
         parents = {}
-        for index, cycle in enumerate(self.cycles):
-            maximum, _max_v, minimum, _min_v = cycle.peak_summary(column)
+        for index in self._matches[offset:offset+500]:
+            cycle = self.cycles[index]
+            maximum, _max_v, minimum, _min_v = peaks[index] if peaks is not None else cycle.peak_summary(column)
             item = QtWidgets.QTreeWidgetItem((cycle.label, f"{maximum:.3g}", f"{minimum:.3g}"))
             item.setData(0, QtCore.Qt.ItemDataRole.UserRole, index)
             key = f'Hop {cycle.pixel + 1}' if cycle.pixel >= 0 else f'Rate {cycle.rate_index + 1}' if cycle.rate_index >= 0 else 'Single position'
@@ -590,21 +654,25 @@ class AnalysisWindow(QtWidgets.QMainWindow):
                 parent = QtWidgets.QTreeWidgetItem((key, '', '')); parent.setData(0, QtCore.Qt.ItemDataRole.UserRole, -2)
                 self.cycle_tree.addTopLevelItem(parent); parents[key] = parent
             parents[key].addChild(item)
-        self._filter_cycles()
+        if self.cycle_search.text(): self.cycle_tree.expandAll()
         self.cycle_tree.resizeColumnToContents(0)
         self.cycle_tree.setCurrentItem(all_item)
 
     def _filter_cycles(self, *_):
         """Filter grouped cycles without changing data or extraction results."""
-        query = self.cycle_search.text().casefold()
-        for i in range(1, self.cycle_tree.topLevelItemCount()):
-            parent = self.cycle_tree.topLevelItem(i); visible = False
-            for j in range(parent.childCount()):
-                child = parent.child(j)
-                match = query in (parent.text(0) + ' ' + child.text(0)).casefold()
-                child.setHidden(not match); visible |= match
-            parent.setHidden(not visible)
-            if query and visible: parent.setExpanded(True)
+        query = self.cycle_search.text().strip().casefold()
+        def _match(c):
+            group = f"Hop {c.pixel+1}" if c.pixel>=0 else f"Rate {c.rate_index+1}" if c.rate_index>=0 else "Single position"
+            return query in (group+" "+c.label).casefold()
+        self._matches = [i for i,c in enumerate(self.cycles) if not query or _match(c)]
+        pages = max(1,(len(self._matches)+499)//500)
+        self.cycle_page.blockSignals(True)
+        self.cycle_page.setRange(1,pages)
+        self.cycle_page.setValue(1)
+        self.cycle_page.setSuffix(f" of {pages} · {len(self._matches)} cycles")
+        self.cycle_page.setVisible(pages>1)
+        self.cycle_page.blockSignals(False)
+        self._populate_cycles()
 
     def _refresh_cv_plot(self, *_args: object) -> None:
         if not self.cycles or not self.cv_current.currentText():
@@ -616,7 +684,13 @@ class AnalysisWindow(QtWidgets.QMainWindow):
                 selected.extend(int(item.child(i).data(0, QtCore.Qt.ItemDataRole.UserRole)) for i in range(item.childCount()) if not item.child(i).isHidden())
             else: selected.append(index)
         selected = list(dict.fromkeys(selected))
-        cycles = self.cycles if not selected or -1 in selected else [self.cycles[i] for i in selected]
+        indices = getattr(self,"_matches",range(len(self.cycles))) if not selected or -1 in selected else selected
+        indices = [i for i in indices if 0<=i<len(self.cycles)]
+        if not indices:
+            self.cv_plot.set_message("No matching cycles")
+            self.cv_detail.clear()
+            return
+        cycles = [self.cycles[i] for i in indices]
         total = len(cycles)
         if total > 50:
             cycles = [cycles[round(i * (total - 1) / 49)] for i in range(50)]

@@ -1,6 +1,6 @@
 """Background file loading and provider extraction with Qt-safe results."""
 from PySide6 import QtCore
-from .analysis_core import AnalysisDataset, extract_cv_cycles
+from .analysis_core import AnalysisDataset, extract_cv_cycles, CURRENT_COLUMNS
 from .analysis_tools import PROVIDERS, cv_selections
 from .analysis_processing import smooth_currents
 
@@ -69,6 +69,16 @@ class LoadRecording(QtCore.QRunnable):
                 cycles = extract_cv_cycles(dataset)
             groups = {key: (cv_selections(dataset, cycles) if key == "cv" else provider.extract(dataset))
                       for key, provider in PROVIDERS.items() if provider.supports(dataset)}
+            self.peaks = {}
+            for column in CURRENT_COLUMNS.values():
+                if column not in dataset.columns: continue
+                summaries = []
+                for i, cycle in enumerate(cycles):
+                    if i%100==0 and self.cancelled:
+                        self.signals.finished.emit(self.token,None,"")
+                        return
+                    summaries.append(cycle.peak_summary(column))
+                self.peaks[column] = summaries
             self.signals.finished.emit(self.token, (dataset, cycles, groups), "")
         except Exception as exc:
             self.signals.finished.emit(self.token, None, f"Could not load {self.path}: {exc}")
