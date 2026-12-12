@@ -144,6 +144,7 @@ class DataRecorder:
                 "sample_count": 0,
                 "status": "running",
                 "recording_schema_version": 2,
+                "recording_id": __import__("uuid").uuid4().hex,
                 "csv_columns": list(self._csv_fieldnames),
                 "storage": settings.recording_format,
                 "csv_numeric_formats": {} if self._native else dict(self.CSV_NUMERIC_FORMATS),
@@ -492,7 +493,7 @@ class DataRecorder:
         base = f"{started:%Y%m%d_%H%M%S}_{slug}"
         stem = base
         suffix = 1
-        while (folder / f"{stem}.h5").exists() or (folder / f"{stem}.csv").exists() or (folder / f"{stem}.json").exists():
+        while any((folder / f"{stem}.{suffix}").exists() for suffix in ("h5","csv","json","progress.jsonl","decisions.jsonl")):
             stem = f"{base}_{suffix:03d}"
             suffix += 1
         return stem
@@ -553,6 +554,8 @@ class BackgroundRecorder:
         self._writer.operator_details = dict(self.operator_details)
         self._params = parameters
         self._writer.start(name, settings, deepcopy(parameters))
+        self._sizes = {}
+        self._journal = self._writer.output_path.with_suffix(".progress.jsonl")
         self._last = time.monotonic()
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="recording")
 
@@ -566,9 +569,15 @@ class BackgroundRecorder:
         for sample in samples:
             self._writer.append(sample)
         if checkpoint:
-            self._writer._parameters = snapshot
             self._writer._sync_csv()
-            self._writer._write_metadata()
+            # Publish progress only after the referenced samples were flushed.
+            entry = dict(recording_id=self._writer._metadata["recording_id"],
+                         sample_count=self.sample_count, origin=self._writer._elapsed_origin_s,
+                         **snapshot)
+            with self._journal.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(entry, separators=(",",":"))+"\n")
+                stream.flush()
+                os.fsync(stream.fileno())
 
     def submit(self, samples):
         """Freeze each tagged batch and surface writer failures on the next poll."""
@@ -583,7 +592,17 @@ class BackgroundRecorder:
             return
         if checkpoint:
             self._last = now
-        snapshot = deepcopy(self._params) if checkpoint else None
+        snapshot = {}
+        if checkpoint:
+            for key in ("attempts", "motion_events", "retraction_events"):
+                values = getattr(self._params, key, None)
+                if values is not None:
+                    # An event may still be mutable while the next event starts.
+                    start = max(0, min(len(values), self._sizes.get(key, 0))-2)
+                    snapshot[key] = (start, deepcopy(values[start:]))
+                    self._sizes[key] = len(values)
+            if hasattr(self._params, "marker_result"):
+                snapshot["marker_result"] = deepcopy(self._params.marker_result)
         task = self._pool.submit(self._batch, tuple(replace(s) for s in samples), snapshot, checkpoint)
         self._pending.append((task,len(samples)))
         if self.backlog > 65536:
@@ -604,7 +623,13 @@ class BackgroundRecorder:
             raise OSError(f"Recording failed: {exc}") from exc
         finally:
             self._pending.clear()
-        return self._writer.finish(settings, parameters if parameters is not None else self._params, status)
+        path = self._writer.finish(settings, parameters if parameters is not None else self._params, status)
+        # The complete metadata supersedes this temporary recovery journal.
+        try:
+            self._journal.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return path
 
     def discard(self):
         """Preserve any partial output with a discarded status."""

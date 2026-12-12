@@ -136,6 +136,8 @@ class AnalysisDataset:
                     metadata = loaded
             except (OSError, ValueError, json.JSONDecodeError) as exc:
                 metadata = {"analysis_warnings": [f"Metadata could not be read: {exc}"]}
+        from .recording_io import recover_progress
+        recover_progress(source_path, columns, rows.matrix, metadata)
         return cls(source_path, columns, rows, metadata)
 
     @property

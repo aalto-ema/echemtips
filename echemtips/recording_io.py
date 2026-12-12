@@ -76,9 +76,20 @@ def read_native(path):
         data = f["samples"]
         if not 0 <= count <= len(data) or data.ndim != 2 or data.shape[1] != len(columns) or "elapsed_s" not in columns:
             raise ValueError("Invalid sample shape or committed row count")
-        metadata = json.loads(f["metadata_" + str(f.attrs["slot"])][:].tobytes())
+        active = int(f.attrs["slot"])
+        for slot in (active, 1-active):
+            try:
+                metadata = json.loads(f[f"metadata_{slot}"][:].tobytes())
+                if isinstance(metadata,dict) and metadata.get("status"):
+                    break
+            except (OSError, KeyError, ValueError):
+                continue
+        else:
+            raise ValueError("Both native metadata checkpoints are unavailable")
         metadata["sample_count"] = count
-        return columns, data[:count], metadata
+        rows = data[:count]
+        recover_progress(path, columns, rows, metadata)
+        return columns, rows, metadata
 
 
 def export_raw(source, target):
@@ -103,3 +114,61 @@ def export_raw(source, target):
             path.unlink(missing_ok=True)
         raise
     return target
+
+
+def _entries(path):
+    if not path.exists():
+        return
+    with path.open("rb") as stream:
+        for line in stream:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                break  # interrupted last line
+            if not isinstance(entry, dict):
+                break
+            yield entry
+
+
+def recover_progress(path, columns, matrix, metadata):
+    """Read partial checkpoints in memory. Never change raw files or infer completion."""
+    schema = metadata.get("recording_schema_version", 1)
+    if schema not in (1, 2):
+        metadata.setdefault("analysis_warnings", []).append("Unknown metadata version. Verify all program settings.")
+    if metadata.get("status") not in ("running","error"):
+        return
+    count = len(matrix)
+    params = metadata.get("parameters") or {}
+    metadata["sample_count"] = count
+    warnings = metadata.setdefault("analysis_warnings", [])
+    warnings.append("Partial recording. Check the last landing before quantitative use.")
+    try:
+        for entry in _entries(Path(path).with_suffix(".progress.jsonl")):
+            if not metadata.get("recording_id") or entry.get("recording_id") != metadata["recording_id"]:
+                break
+            if not 0 <= entry["sample_count"] <= count:
+                break
+            metadata["source_elapsed_origin_s"] = entry.get("origin")
+            for key in ("attempts", "motion_events", "retraction_events"):
+                if key in entry:
+                    offset, items = entry[key]
+                    if isinstance(items,list) and 0 <= offset <= len(params.get(key, [])):
+                        params.setdefault(key, [])[offset:] = items
+            if "marker_result" in entry:
+                params["marker_result"] = entry["marker_result"]
+        if "attempts" in params and "scan_pixel" in columns:
+            ids = set(np.unique(matrix[:,columns.index("scan_pixel")]))
+            attempts = {a["scan_pixel"]:a for a in params["attempts"]}
+            for item in _entries(Path(path).with_suffix(".decisions.jsonl")):
+                k = item.get("scan_pixel")
+                if item.get("event") != "landing_result" or k not in ids or len(item.get("xy",())) != 2:
+                    continue
+                if k in attempts and attempts[k]["xy"] != item["xy"]:
+                    continue
+                attempts[k] = {key:value for key,value in item.items() if key not in ("event","elapsed_s")}
+            params["attempts"] = [attempts[k] for k in sorted(attempts)]
+            from .data import DataRecorder
+            from types import SimpleNamespace
+            metadata["scan_grid"] = DataRecorder._scan_grid_metadata(SimpleNamespace(attempts=params["attempts"]))
+    except (OSError, KeyError, TypeError, ValueError, IndexError) as exc:
+        warnings.append(f"Partial progress log could not be fully recovered ({exc}).")

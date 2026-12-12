@@ -73,3 +73,30 @@ class AuditTests(unittest.TestCase):
                     self.assertEqual(meta["sample_count"],2050)
                     np.testing.assert_array_equal(ds.rows.matrix, AnalysisDataset.load(out).rows.matrix)
                     with self.assertRaises(ValueError):export_raw(path,out)
+
+    def test_partial_checkpoint_and_decision_recovery(self):
+        import json
+        from echemtips.adaptive import AdaptiveParameters
+        from echemtips.data import BackgroundRecorder
+        with TemporaryDirectory() as folder:
+            for fmt in ("CSV + JSON","HDF5"):
+                p=AdaptiveParameters()
+                r=BackgroundRecorder()
+                r.start("Adaptive",AppSettings(save_directory=folder,recording_format=fmt),p)
+                path=r.output_path
+                try:
+                    p.attempts.append(dict(scan_pixel=0,xy=[20,20],valid=False))
+                    p.motion_events.append(dict(kind="approach"))
+                    r._last=0
+                    r.submit([Sample(1,20,20,3,.1,0,1,0,scan_pixel=0)])
+                    r._pending[-1][0].result(timeout=5)
+                    log=path.with_suffix(".decisions.jsonl")
+                    log.write_text(json.dumps(dict(event="landing_result",scan_pixel=0,xy=[20,20],valid=True))+"\n{")
+                    ds=AnalysisDataset.load(path)
+                    self.assertEqual(ds.metadata["status"],"running")
+                    self.assertEqual(ds.metadata["parameters"]["motion_events"],p.motion_events)
+                    self.assertTrue(ds.metadata["scan_grid"]["pixels"][0]["valid"])
+                    self.assertEqual(ds.metadata["sample_count"],1)
+                finally:
+                    r.finish(status="aborted")
+                self.assertFalse(path.with_suffix(".progress.jsonl").exists())
