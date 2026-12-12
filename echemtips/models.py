@@ -666,6 +666,8 @@ class ScanHoppingCVParameters(BoundedScanRetraction, ConditioningParameters, Mot
     cv_scan_rate_v_s: float = 2.0
     cycles: int = 1
     map_potential_v: float = 0.2
+    map_cycle: int = field(default=1, kw_only=True)
+    map_segment: int = field(default=0, kw_only=True)
     serpentine: bool = True
     raster_line_retract_um: float = 5.0
     retract_distance_um: float = 10.0
@@ -775,6 +777,9 @@ class ScanHoppingCVParameters(BoundedScanRetraction, ConditioningParameters, Mot
                 errors.append(f"{name} scan bounds must be inside 0 to {limit:g} um.")
         if not 1 <= self.x_points <= 64 or not 1 <= self.y_points <= 64:
             errors.append("X and Y point counts must each be between 1 and 64.")
+        elif ((self.x_points > 1 and self.x_start_um == self.x_end_um) or
+              (self.y_points > 1 and self.y_start_um == self.y_end_um)):
+            errors.append("Duplicate landings. Set the fixed axis to one point or change its bounds.")
         if not all(math.isfinite(item) for item in (self.start_z_um, self.end_z_um)) or not 0 <= self.start_z_um <= settings.z_range_um or not 0 <= self.end_z_um <= settings.z_range_um:
             errors.append("Z approach bounds are outside the configured Z range.")
         if self.start_z_um == self.end_z_um:
@@ -803,6 +808,8 @@ class ScanHoppingCVParameters(BoundedScanRetraction, ConditioningParameters, Mot
             channel = int(self.feedback_channel[-1])
             if abs(self.feedback_threshold_na * getattr(settings, f"current{channel}_v_per_na")) > 10:
                 errors.append("Feedback threshold exceeds the selected current input's +/-10 V ADC range.")
+        if self.map_segment not in (0,1,2) or self.map_cycle < 1:
+            errors.append("Choose a valid map cycle and segment.")
         voltages = (self.approach_voltage_v, self.cv_start_v, self.cv_vertex1_v, self.cv_vertex2_v, self.map_potential_v)
         if any(not math.isfinite(value) or not -10 <= value <= 10 for value in voltages):
             errors.append("All potentials must be between -10 V and +10 V.")
@@ -985,6 +992,9 @@ class ScanHoppingITParameters(BoundedScanRetraction, ConditioningParameters, Mot
                 errors.append(f"{name} scan bounds must be inside 0 to {limit:g} um.")
         if not isinstance(self.x_points, int) or not isinstance(self.y_points, int) or not 1 <= self.x_points <= 64 or not 1 <= self.y_points <= 64:
             errors.append("X and Y point counts must each be between 1 and 64.")
+        elif ((self.x_points > 1 and self.x_start_um == self.x_end_um) or
+              (self.y_points > 1 and self.y_start_um == self.y_end_um)):
+            errors.append("Duplicate landings. Set the fixed axis to one point or change its bounds.")
         if not math.isfinite(self.lateral_rate_um_s) or self.lateral_rate_um_s <= 0:
             errors.append("Lateral rate must be positive.")
         if not math.isfinite(self.retract_distance_um) or self.retract_distance_um <= 0:

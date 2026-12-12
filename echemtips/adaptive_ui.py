@@ -151,9 +151,11 @@ def create_adaptive_page(app, *, it=False):
             right = QtWidgets.QWidget(); content = _vbox(right)
             content.addWidget(self.build_status('Adaptive scan','Start adaptive scan'))
             self.approve_button = button('Approve next landing',self._approve)
+            self.approve_button.hide()
             self.approve_button.setEnabled(False)
             content.addWidget(self.approve_button)
             self.approval_detail = label('', 'muted', word_wrap=True)
+            self.approval_detail.hide()
             content.addWidget(self.approval_detail)
             tabs = QtWidgets.QTabWidget()
             self.maps = {}
@@ -230,11 +232,11 @@ def create_adaptive_page(app, *, it=False):
                 values.update(survey=self.survey.get(),strategy=self.strategy.get(),feedback_channel=self.feedback.get(),
                               objective_channel=self.objective_channel.get(),approve_each=self.approval.get(),region_confirmed=self.confirm.get())
                 params = self.parameters()
+                if not self._begin(params): return
                 errors = params.validate(self.app.settings)
                 if errors: raise ValueError('\n'.join(errors))
                 for plot in (self.lsv,self.z_trace,self.i_trace,self.e_trace): plot.clear()
                 self._lsv_count = 0; self._last_pixel=-1; self._map_key=None
-                self._begin(params)
             except (ValueError,RuntimeError,OSError) as exc: self.app.show_error(str(exc))
 
         def _approve(self):
@@ -266,6 +268,7 @@ def create_adaptive_page(app, *, it=False):
             if not e.active: return
             update=e.tick_samples(samples)
             self._show_update(update)
+            self.approve_button.setVisible(e.active and e.phase in {'approval','tilt_approval'})
             self.approve_button.setEnabled(e.active and e.phase in {'approval','tilt_approval'})
             self.approve_button.setText('Approve tilt and continue' if e.phase=='tilt_approval' else 'Approve next landing')
             if e.phase == 'tilt_approval':

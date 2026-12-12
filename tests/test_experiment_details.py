@@ -71,8 +71,10 @@ class DetailsTests(unittest.TestCase):
             window = EChemTipsApp(); window.poll_timer.stop(); window.backend.connect()
             try:
                 with patch('echemtips.experiment_details.request_details', return_value=None), patch.object(window.cv_experiment, 'start') as start:
-                    with self.assertRaisesRegex(ValueError, 'cancelled'):
-                        window.pages['CV']._begin(window.pages['CV'].parameters())
+                    with patch.object(window.pages['CV'].cv_plot, 'clear') as clear, patch.object(window, 'show_error') as error:
+                        window.pages['CV'].start()
+                        clear.assert_not_called()
+                        error.assert_not_called()
                     window.pages['Watch current'].start_recording()
                     window.pages['Watch position'].start_recording()
                     start.assert_not_called()

@@ -133,6 +133,8 @@ class OperatorWorkspace(QtCore.QObject):
                     'marker_enabled': 'Orientation marker landing', 'retract_after': 'Retract after measurement'}
         for key, caption in captions.items():
             if key in values: summary += f"\n{caption}: {values[key]}"
+        if "feedback_threshold" in values:
+            values["feedback_threshold_na"] = values["feedback_threshold"]
         if 'feedback_threshold_na' in values:
             summary += f"\nContact threshold: {values['feedback_threshold_na'] * 1000:g} pA"
         if self.app.settings.mode != 'Simulation':

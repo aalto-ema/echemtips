@@ -348,6 +348,7 @@ class ScanHoppingCVExperiment:
         self._segments: list[float] = []
         self._segment_index = 0
         self._cv_voltage = 0.0
+        self._map_point = -1
         self._current_candidate: tuple[float, float] | None = None
         self._last_approach_z: float | None = None
         self._hardware = False
@@ -384,6 +385,7 @@ class ScanHoppingCVExperiment:
         if self.backend.hardware_approach_cv_required and not self.backend.scan_hopping_cv_available:
             raise RuntimeError("This FPGA connection does not expose the Scan Hopping + CV waypoint interface.")
         self.params = params
+        self._map_point = -1
         self._grid = params.execution_grid()
         if hasattr(self.backend, 'configure_motion_profiles'): self.backend.configure_motion_profiles(params)
         params.retraction_events.clear()
@@ -486,14 +488,39 @@ class ScanHoppingCVExperiment:
         )
 
     def _track_current(self, sample: Sample, point: int) -> None:
-        program = self.params.for_point(point)
-        bounds = [program.cv_start_v, program.cv_vertex1_v]
-        if program.waveform == "CV": bounds.append(program.cv_vertex2_v)
-        if not min(bounds) <= self.params.map_potential_v <= max(bounds):
-            return  # This recipe does not measure the requested map potential.
-        error = abs(sample.voltage1_v - self.params.map_potential_v)
-        if self._current_candidate is None or error < self._current_candidate[0]:
-            self._current_candidate = error, sample.current1_na
+        if self._map_point != point:
+            self._map_point = point
+            self._map_program = self.params.for_point(point)
+            self._map_step = 0
+            self._map_previous = None
+        p = self._map_program
+        targets = (p.cv_start_v, p.cv_vertex1_v, p.cv_vertex2_v, p.cv_start_v)
+        leg = self._map_step % 3
+        start, end = targets[leg:leg+2]
+        voltage, current = sample.voltage1_v, sample.current1_na
+        target = self.params.map_potential_v
+        previous = self._map_previous
+        if previous is not None and p.waveform == "CV" and leg < 3:
+            # Switch on reversal at the expected vertex, ignoring small ADC jitter.
+            direction = 1 if end > start else -1
+            near = abs(previous[0]-end) <= max(.005, abs(end-start)*.03)
+            if near and ((voltage-previous[0])*direction < -.0001 or
+                         (leg == 2 and (voltage-end)*direction > 0 and
+                          (targets[1]-targets[0])*direction > 0)):
+                self._map_step += 1
+                leg = self._map_step % 3
+                start, end = targets[leg:leg+2]
+        self._map_previous = voltage, current
+        if p.waveform == "LSV" and (self.params.map_segment or self.params.map_cycle != 1):
+            return
+        if (self._map_step != 3*(self.params.map_cycle-1)+self.params.map_segment or
+                not min(start,end) <= target <= max(start,end)):
+            return
+        if voltage == target:
+            self._current_candidate = 0, current
+        elif previous and min(previous[0], voltage) <= target <= max(previous[0], voltage):
+            fraction = (target-previous[0])/(voltage-previous[0])
+            self._current_candidate = 0, previous[1] + fraction*(current-previous[1])
 
     def _finish_point_metrics(self, point: int) -> None:
         if not 0 <= point < len(self._grid):

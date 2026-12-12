@@ -1061,7 +1061,7 @@ class ManagedExperimentPage(BasePage):
             self.status.action_layout.insertWidget(2, self.accept_approach_button)
         return self.status
 
-    def _begin(self, parameters: object) -> None:
+    def _begin(self, parameters: object) -> bool:
         self.app.require_connection()
         if self.app.any_experiment_active:
             raise BackendError("Another experiment is already running.")
@@ -1069,7 +1069,7 @@ class ManagedExperimentPage(BasePage):
             raise BackendError("Stop the current recording before starting an experiment.")
         workspace = getattr(self.app, "operator_workspace", None)
         if workspace is not None and not workspace.review(self, parameters):
-            raise ValueError("Experiment cancelled before any movement or recording.")
+            return False
         watch = self.app.pages.get("Watch current")
         if isinstance(watch, WatchPage):
             watch.set_live_view(False)
@@ -1079,7 +1079,7 @@ class ManagedExperimentPage(BasePage):
             configure = getattr(self.experiment, "configure_recording", None)
             if configure is not None: configure(self.app.recorder.output_path)
             self.experiment.start(parameters)
-            if hasattr(self.experiment.params, "attempts"):
+            if hasattr(getattr(self.experiment, "params", None), "attempts"):
                 self.app.recorder.bind_attempts(self.experiment.params)
         except Exception:
             self.app.recorder.discard()
@@ -1091,6 +1091,7 @@ class ManagedExperimentPage(BasePage):
         self.progress.setValue(0)
         self.app._sync_action_states()
         if workspace: workspace.refresh()
+        return True
 
     def elapsed_from_start(self, sample: Sample) -> float:
         """Return a display timestamp local to the current experiment."""
@@ -1197,9 +1198,9 @@ class StandaloneCVPage(ManagedExperimentPage):
         """Clear CV displays, claim recording, and start standalone CV."""
         try:
             params = self.parameters()
+            if not self._begin(params): return
             for plot in (self.cv_plot, self.voltage_plot, self.current_plot):
                 plot.clear()
-            self._begin(params)
             self.app.toast("Standalone CV started", "success")
         except (ValueError, BackendError, RuntimeError, OSError) as exc:
             self.app.show_error(str(exc))
@@ -1291,7 +1292,9 @@ class StandaloneApproachPage(ManagedExperimentPage):
     def start(self) -> None:
         """Clear approach displays, claim recording, and start the method."""
         try:
-            params = self.parameters(); self.z_plot.clear(); self.current_plot.clear(); self.approach_curve.clear(); self.approach_history.clear(); self._begin(params)
+            params = self.parameters()
+            if not self._begin(params): return
+            self.z_plot.clear(); self.current_plot.clear(); self.approach_curve.clear(); self.approach_history.clear()
             self.app.toast("Approach started", "success")
         except (ValueError, BackendError, RuntimeError, OSError) as exc:
             self.app.show_error(str(exc))
@@ -1444,9 +1447,10 @@ class ApproachCVPage(ManagedExperimentPage):
         """Clear stage plots, claim recording, and start Approach + CV."""
         try:
             params = self.parameters()
+            if not self._begin(params): return
             for plot in (self.z_plot, self.current_plot, self.cv_plot, self.approach_curve, self.approach_history): plot.clear()
             self._display_rate = -1
-            self._begin(params); self.app.toast(f"{self.page_title} started", "success")
+            self.app.toast(f"{self.page_title} started", "success")
         except (ValueError, BackendError, RuntimeError, OSError) as exc: self.app.show_error(str(exc))
 
     def poll_status(self, sample: Sample) -> None:
@@ -1573,8 +1577,9 @@ class ApproachITPage(ManagedExperimentPage):
         """Clear stage plots, claim recording, and start Approach + I–t."""
         try:
             params = self.parameters()
+            if not self._begin(params): return
             for plot in (self.z_plot, self.current_plot, self.voltage_plot, self.it_plot, self.approach_curve, self.approach_history): plot.clear()
-            self._it_t0 = None; self._begin(params); self.app.toast("Approach + I–t started", "success")
+            self._it_t0 = None; self.app.toast("Approach + I–t started", "success")
         except (ValueError, BackendError, RuntimeError, OSError) as exc: self.app.show_error(str(exc))
 
     def on_samples(self, samples: list[Sample]) -> None:
@@ -1640,6 +1645,9 @@ class ScanHoppingCVPage(ManagedExperimentPage):
         self.vertex1 = add_field(g, Field("Vertex 1", "0.6", "V"), 1, 0); self.vertex2 = add_field(g, Field("Vertex 2", "-0.4", "V"), 1, 1)
         self.scan_rate = add_field(g, Field("Scan rate", "2", "V/s"), 2, 0); self.cycles = add_field(g, Field("Cycles", "1"), 2, 1)
         g.addWidget(_waveform_controls(self), 3, 0, 1, 2)
+        self.map_cycle = add_field(g, Field("Map cycle", "1"), 5, 0)
+        self.map_leg = Choice(["Start → Vertex 1", "Vertex 1 → 2", "Vertex 2 → Start"], "Start → Vertex 1")
+        g.addWidget(self.map_leg,5,1)
         hl.addWidget(electrochemistry)
         self.conditioning=ConditioningControl(self); g.addWidget(self.conditioning, 4, 0, 1, 2)
         self.motion_profile=MotionProfileControl(self); movement.body.layout().addWidget(self.motion_profile, 7, 0, 1, 2)
@@ -1684,7 +1692,7 @@ class ScanHoppingCVPage(ManagedExperimentPage):
             approach_voltage_v=self.approach_v.float(), feedback_channel=self.feedback_channel.get(), feedback_threshold_na=self.threshold.float() / PA_PER_NA,
             greater_than=True, feedback_mode="magnitude", settling_time_s=self.settling_time.float(),
             cv_start_v=self.cv_start.float(), cv_vertex1_v=self.vertex1.float(), cv_vertex2_v=self.vertex2.float(),
-            cv_scan_rate_v_s=self.scan_rate.float(), cycles=1 if self.waveform.get() == "LSV" else self.cycles.integer(), waveform=self.waveform.get(), map_potential_v=self.map_v.float(), serpentine=self.scan_pattern.get() == "Serpentine", raster_line_retract_um=self.line_retract.float(), retract_distance_um=self.retract_distance.float(), footprint_diameter_um=self.app.settings.map_footprint_diameter_um,
+            cv_scan_rate_v_s=self.scan_rate.float(), cycles=1 if self.waveform.get() == "LSV" else self.cycles.integer(), waveform=self.waveform.get(), map_potential_v=self.map_v.float(), map_cycle=self.map_cycle.integer(), map_segment=self.map_leg.currentIndex(), serpentine=self.scan_pattern.get() == "Serpentine", raster_line_retract_um=self.line_retract.float(), retract_distance_um=self.retract_distance.float(), footprint_diameter_um=self.app.settings.map_footprint_diameter_um,
             marker_enabled=self.marker_enabled.isChecked(),
             marker_x_um=float(self.marker_x.entry.text()) if self.marker_x.entry.text().strip() else None,
             marker_y_um=float(self.marker_y.entry.text()) if self.marker_y.entry.text().strip() else None,
@@ -1707,9 +1715,10 @@ class ScanHoppingCVPage(ManagedExperimentPage):
         """Reset maps/plots, claim recording, and start hopping CV."""
         try:
             params = self.parameters()
+            if not self._begin(params): return
             for plot in (self.z_plot, self.current_plot, self.cv_plot, self.approach_curve, self.approach_history): plot.clear()
             self.cv_pixel_label.setText("Waiting for a CV"); self._refresh_maps()
-            self._cv_point = -1; self._begin(params); self.app.toast(f"Scan started · {params.point_count} hops", "success")
+            self._cv_point = -1; self.app.toast(f"Scan started · {params.point_count} hops", "success")
         except (ValueError, BackendError, RuntimeError, OSError) as exc: self.app.show_error(str(exc))
 
     def on_samples(self, samples: list[Sample]) -> None:
@@ -1853,9 +1862,10 @@ class ScanHoppingITPage(ManagedExperimentPage):
         """Reset maps/plots, claim recording, and start hopping I–t."""
         try:
             params = self.parameters()
+            if not self._begin(params): return
             for plot in (self.z_plot, self.current_plot, self.voltage_plot, self.it_plot, self.approach_curve, self.approach_history): plot.clear()
             self._refresh_maps(); self._it_point, self._it_t0 = -1, None
-            self._begin(params); self.app.toast("Hopping I–t scan started", "success")
+            self.app.toast("Hopping I–t scan started", "success")
         except (ValueError, BackendError, RuntimeError, OSError) as exc: self.app.show_error(str(exc))
 
     def on_samples(self, samples: list[Sample]) -> None:
@@ -2656,6 +2666,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         errors = []
 
         def attempt(action):
+            """Keep independent cleanup steps running after an error."""
             try:
                 return action()
             except Exception as exc:

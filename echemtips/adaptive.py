@@ -193,7 +193,7 @@ class TiltEnvelope:
         return min(z,params.end_z_um)
 
 
-def propose(params, attempts):
+def propose(params, attempts, *, final=False):
     """Fit a small spatial GP off-thread; return predictions and one legal XY.
 
     Marginal likelihood selects a length scale from a bounded grid. Mapping uses
@@ -205,7 +205,7 @@ def propose(params, attempts):
     legal = np.ones(len(candidates),dtype=bool)
     if len(old):
         legal &= np.min(np.linalg.norm(candidates[:,None]-old[None,:],axis=2),axis=1) >= params.minimum_spacing_um
-    if not legal.any():
+    if not legal.any() and not final:
         return {"xy": None, "reason": "No unvisited candidates satisfy minimum separation."}
     valid = [a for a in attempts if a.get("valid")]
     if len(valid) < 3:
@@ -232,6 +232,9 @@ def propose(params, attempts):
     cross = np.exp(-np.sum((query[:,None]-x[None,:])**2,axis=2)/(2*length**2))
     mean = center+scale*(cross @ alpha)
     sd = scale*np.sqrt(np.maximum(0,1-np.sum(cross*cho_solve(factor,cross.T).T,axis=1)))
+    if final:
+        return dict(xy=None, count=len(valid), candidate_xy=candidates.tolist(),
+                    length_scale=length, mean_na=mean.tolist(), sd_na=sd.tolist())
     mapping = params.strategy == "Mapping" or (params.strategy == "Balanced" and len(attempts)%2 == 0)
     scores = sd if mapping else mean+2*sd
     selected = int(np.argmax(np.where(legal,scores,-np.inf)))
@@ -374,6 +377,11 @@ class AdaptiveExperiment:
         return abs(self.backend.commanded_position()[self._motion_axis]-self._motion_target)<.08
 
     def _finish(self, reason, *, success=True):
+        self.proposal = None
+        self._final_fit = None
+        if success and sum(bool(a.get("valid")) for a in self.params.attempts) >= 3:
+            self._final_fit = self._pool.submit(propose, replace(self.params),
+                                                list(self.params.attempts), final=True)
         self._return_success = success
         self.detail = reason+" · returning to initial Z"
         self._log("finishing",reason=reason)
@@ -391,10 +399,12 @@ class AdaptiveExperiment:
         position = self.backend.commanded_position()
         source = [position["X"],position["Y"]]
         self._travel_z = p.start_z_um if self.plane is None else self.plane.travel_z(source,xy,p)
+        approach = p.approach_slow_um_s if p.approach_profile_enabled else p.approach_rate_um_s
+        retract = p.retract_slow_um_s if p.retract_profile_enabled else self._retract_speed()
         estimate = (sum(abs(xy-np.array(source)))/p.xy_speed_um_s + abs(position["Z"]-self._travel_z)/self._retract_speed()
-                    + (p.end_z_um-self._travel_z)/p.approach_rate_um_s
+                    + (p.end_z_um-self._travel_z)/approach
                     + self._measurement_duration() + p.settling_time_s + p.pre_approach_settling_s
-                    + 2*p.end_z_um/self._retract_speed()+5)
+                    + p.end_z_um/retract + p.end_z_um/self._retract_speed()+5)
         if len(p.attempts)>=p.max_landings or time.monotonic()-self._started+estimate>p.max_duration_s:
             self._finish("Landing/time budget reached; no new approach started")
             return
@@ -515,6 +525,16 @@ class AdaptiveExperiment:
             if self.phase == "return_rejected":
                 self._after_landing()
             elif self.phase == "return":
+                if self._final_fit is not None:
+                    if not self._final_fit.done():
+                        self.detail = "At initial Z · fitting final model"
+                        return self._update()
+                    self.model = self._final_fit.result()
+                    self.detail += f" · model fitted to {self.model['count']} valid landings"
+                else:
+                    self.model = None
+                    if self._return_success:
+                        self.detail += " · fewer than three usable landings for prediction"
                 self.phase = "done"
                 self.state = ExperimentState.COMPLETE if self._return_success else ExperimentState.ABORTED
                 self.progress = 1
@@ -586,6 +606,11 @@ class AdaptiveExperiment:
         if self.plane is not None:
             child_params.expected_contact_z_um = float(self.plane.height(self._attempt['xy'])) - 3*self.plane.residual_um
             child_params.approach_clearance_um = max(p.approach_clearance_um,p.relief_allowance_um)
+        elif p.approach_profile_enabled:
+            from .motion_profiles import predicted_contact
+            contacts = [[*a["xy"], a["contact_z_um"]] for a in p.attempts
+                        if a.get("valid") and a.get("contact_z_um") is not None]
+            child_params.expected_contact_z_um = predicted_contact(contacts, *self._attempt["xy"])
         self.child = (ApproachITExperiment if isinstance(p,AdaptiveITParameters) else ApproachCVExperiment)(self.backend,self.settings)
         with self.backend.io_lock:
             self.child.start(child_params)
