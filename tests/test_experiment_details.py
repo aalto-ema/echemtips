@@ -18,6 +18,30 @@ class DetailsTests(unittest.TestCase):
     def setUpClass(cls):
         cls.qt = create_application([])
 
+    def test_sequence_diagram(self):
+        from echemtips.experiment_details import _sequence
+        from echemtips import models
+        from echemtips.adaptive import AdaptiveParameters, AdaptiveITParameters
+        from PySide6.QtWidgets import QLabel, QComboBox
+        recipes=[dict(name=str(rate),cv_start_v=0.,cv_vertex1_v=.4,cv_vertex2_v=-.1,
+                      cv_scan_rate_v_s=rate,waveform="LSV",cycles=1) for rate in (1,2)]
+        for p in (models.CVParameters(), models.ApproachParameters(),
+                  models.ApproachCVParameters(scan_rates_v_s=[.1,.2]),
+                  models.ScanHoppingITParameters(), AdaptiveITParameters(), AdaptiveParameters(),
+                  models.ScanHoppingCVParameters(recipes=recipes,pre_hold_enabled=True,post_hold_enabled=True)):
+            diagram = _sequence(p)
+            try:
+                labels = lambda: " ".join(l.text() for l in diagram.findChildren(QLabel))
+                if getattr(p, "recipes", []):
+                    diagram.findChild(QComboBox).setCurrentIndex(1)
+                    self.assertIn("2 V/s",labels())
+                    self.assertLess(labels().index("Pre-hold"),labels().index("Post-hold"))
+                elif hasattr(p, "start_z_um"):
+                    self.assertIn("Approach",labels())
+                else:
+                    self.assertIn("CV",labels())
+            finally: diagram.close()
+
     def test_defaults_last_and_blank_fields(self):
         with TemporaryDirectory() as folder:
             store = DetailsStore(Path(folder) / 'settings.json')

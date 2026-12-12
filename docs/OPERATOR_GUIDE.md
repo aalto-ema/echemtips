@@ -196,7 +196,7 @@ See [Analysis](ANALYSIS_GUIDE.md) and [Troubleshooting](TROUBLESHOOTING.md).
   restores the fields in that section. **Preset → Restore last run settings**
   brings back the last setup for that experiment in the current session.
   Confirm the travel region again when required.
-- Review the phase order and planning estimates as you edit. Storage is
+- Review the phase order and planning estimates as you edit. In the start\n  dialog, open **Sequence** to check each recipe in order before confirming. Storage is
   estimated before compression. Contact time, travel, operator pauses and
   disk overhead can change the total. The adaptive time budget is a limit
   for planning further landings.

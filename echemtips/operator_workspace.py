@@ -150,7 +150,7 @@ class OperatorWorkspace(QtCore.QObject):
         if self.app.settings.mode != 'Simulation':
             summary += '\n\nConfirm wiring, safe travel path and polarity before starting.'
         from .experiment_details import request_details
-        details = request_details(self.app, summary, json.dumps(values, indent=2, default=str))
+        details = request_details(self.app, summary, json.dumps(values, indent=2, default=str), program=params)
         if details is None: return False
         self.app.recorder.operator_details = details
         return True
