@@ -9,6 +9,7 @@ from .conditioning_ui import ConditioningControl
 from .motion_profile_ui import MotionProfileControl
 
 import math
+import time
 import os
 import sys
 from dataclasses import asdict
@@ -27,7 +28,7 @@ from .branding import application_icon, configure_application_identity, logo_lab
 from .backends import BackendError, InstrumentBackend, create_backend
 from .data import DataRecorder, BackgroundRecorder
 from .rate_editor import ScanRateEditor
-from .navigation import EXPERIMENTS, ANCHORED, FavoriteStore, ExperimentLibrary
+from .navigation import EXPERIMENTS, MANAGED, RECORDERS, ANCHORED, FavoriteStore, ExperimentLibrary
 from .diagnostics import (
     pipette_radius_nm,
     resistance_fit,
@@ -1086,6 +1087,7 @@ class ManagedExperimentPage(BasePage):
             raise
         self.start_button.setEnabled(False)
         self.stop_button.setEnabled(True)
+        self._run_start = time.monotonic()
         self.state_label.setText("Starting")
         self.detail_label.setText("Preparing the FPGA/simulation sequence.")
         self.progress.setValue(0)
@@ -1136,6 +1138,16 @@ class ManagedExperimentPage(BasePage):
             row, col, *_ = params.grid()[point]
             recipe = params.recipes[params.recipe_assignment[row * params.x_points + col]]
             self.status.detail_label.setText(self.status.detail_label.text() + " · " + recipe["name"])
+        if update is not None and self.experiment.active and hasattr(self, "_run_start"):
+            elapsed = time.monotonic()-self._run_start
+            completed = getattr(self.experiment,"point_index",len(getattr(params,"attempts",[])))
+            total = getattr(params,"execution_point_count",getattr(params,"max_landings",0))
+            estimate = f"Elapsed {_format_duration(elapsed)}"
+            if total and 0 < completed < total:
+                estimate += f" · ≈ {_format_duration(elapsed*(total-completed)/completed)} left"
+            self.progress.setToolTip(estimate)
+            if total:
+                self.detail_label.setText(self.detail_label.text().split(" · Elapsed ")[0]+" · "+estimate)
         if self.accept_approach_button is not None:
             state = update.state if update is not None else self.experiment.state
             self.accept_approach_button.setEnabled(state == ExperimentState.APPROACHING)
@@ -2247,9 +2259,11 @@ class EChemTipsApp(QtWidgets.QMainWindow):
             self.show_error("Could not launch analysis. Try the eChemTips Analysis shortcut or check the installation.")
 
     def _make_experiments(self) -> None:
-        self.experiment = ApproachCVExperiment(self.backend, self.settings); self.scan_experiment = ScanHoppingCVExperiment(self.backend, self.settings); self.cv_experiment = CVExperiment(self.backend, self.settings)
-        self.approach_experiment = ApproachExperiment(self.backend, self.settings); self.approach_it_experiment = ApproachITExperiment(self.backend, self.settings); self.scan_it_experiment = ScanHoppingITExperiment(self.backend, self.settings)
-        self.experiments = {"combinatorial_cv": ScanHoppingCVExperiment(self.backend, self.settings), "combinatorial_it": ScanHoppingITExperiment(self.backend, self.settings), "adaptive": AdaptiveExperiment(self.backend, self.settings), "adaptive_it": AdaptiveExperiment(self.backend, self.settings), "approach_cv_series": ApproachCVExperiment(self.backend, self.settings), "approach_cv": self.experiment, "scan_cv": self.scan_experiment, "cv": self.cv_experiment, "approach": self.approach_experiment, "approach_it": self.approach_it_experiment, "scan_it": self.scan_it_experiment}
+        self.experiments = {key:globals()[entry.controller](self.backend,self.settings)
+                            for key,entry in MANAGED.items()}
+        for name,key in (("experiment","approach_cv"),("scan_experiment","scan_cv"),("cv_experiment","cv"),
+                         ("approach_experiment","approach"),("approach_it_experiment","approach_it"),("scan_it_experiment","scan_it")):
+            setattr(self,name,self.experiments[key])
 
     def _build_shell(self) -> None:
         root = QtWidgets.QWidget(); root.setObjectName("window"); self.setCentralWidget(root); layout = QtWidgets.QHBoxLayout(root); layout.setContentsMargins(0, 0, 0, 0); layout.setSpacing(0)
@@ -2328,7 +2342,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         """Select a known page and synchronize its navigation button."""
         if not hasattr(self, "pages") or name not in self.pages: return
         self.stack.setCurrentWidget(self.pages[name]); self.nav_buttons[name].setChecked(True)
-        self.library_button.setText("All experiments…" if name in self.favorites or name in ANCHORED else "All experiments… •")
+        self.library_button.setText("" if self.findChild(QtWidgets.QFrame,"sidebar").property("compact") else "All experiments…" if name in self.favorites or name in ANCHORED else "All experiments… •")
         self._update_active_navigation()
 
     def open_library(self) -> None:
@@ -2437,7 +2451,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
     @property
     def active_parameters(self) -> object | None:
         """Return parameters associated with the recorder's active method."""
-        key = {"Adaptive hopping + CV / LSV": "adaptive", "Adaptive hopping + I-t": "adaptive_it", "CV": "cv", "Approach": "approach", "Approach + CV": "approach_cv", "Approach + CV scan-rate series": "approach_cv_series", "Approach then IT": "approach_it", "Scan Hopping CV": "scan_cv", "Scan Hopping IT": "scan_it", "Combinatorial Scan Hopping CV": "combinatorial_cv", "Combinatorial Scan Hopping IT": "combinatorial_it"}.get(self.recorder.name)
+        key = RECORDERS.get(self.recorder.name)
         return self.experiments[key].params if key is not None else None
 
     def toggle_connection(self) -> None:
@@ -2500,8 +2514,12 @@ class EChemTipsApp(QtWidgets.QMainWindow):
             watch.start_recording_button.setEnabled(connected and not self.any_experiment_active and not self.recorder.active)
             watch.stop_recording_button.setEnabled(watch_owned)
             watch.live_button.setEnabled(connected and not self.any_experiment_active)
-        for page_name, key in {"Adaptive hopping + CV / LSV": "adaptive", "Adaptive hopping + I-t": "adaptive_it", "CV": "cv", "Approach": "approach", "Approach + CV": "approach_cv", "Approach + CV scan-rate series": "approach_cv_series", "Approach + I-t": "approach_it", "Scan hopping + CV": "scan_cv", "Scan hopping + I-t": "scan_it", "Combinatorial scan + CV / LSV": "combinatorial_cv", "Combinatorial scan + I-t": "combinatorial_it"}.items():
-            page = self.pages[page_name]; page.start_button.setEnabled(connected and not self.any_experiment_active and not self.recorder.active); page.stop_button.setEnabled(self.experiments[key].active)
+        workspace = getattr(self,"operator_workspace",None)
+        for key,entry in MANAGED.items():
+            page = self.pages[entry.name]
+            ready = not workspace.reason() if workspace else connected and not self.any_experiment_active and not self.recorder.active
+            page.start_button.setEnabled(ready and (not getattr(page,"combinatorial",False) or bool(page._recipe_plan)))
+            page.stop_button.setEnabled(self.experiments[key].active)
         diagnostic_busy = any(getattr(self.pages.get(name), "is_busy", False) for name in ("Preflight", "Characterize pipette"))
         for name in ("Preflight", "Characterize pipette"):
             page = self.pages[name]
@@ -2542,7 +2560,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         self.setStyleSheet(application_stylesheet(settings.font_size_pt))
         font = QtGui.QFont(); font.setPointSizeF(settings.font_size_pt)
         sidebar = self.findChild(QtWidgets.QFrame, "sidebar")
-        sidebar.setFixedWidth(max(225, max(nav.sizeHint().width() for name, nav in self.nav_buttons.items() if name in self.favorites or name in ANCHORED) + 28))
+        sidebar.setFixedWidth(84 if sidebar.property('compact') else max(225, max(nav.sizeHint().width() for name, nav in self.nav_buttons.items() if name in self.favorites or name in ANCHORED) + 28))
         for area in self.findChildren(QtWidgets.QScrollArea):
             area.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded if settings.font_size_pt > 10 else QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
@@ -2762,7 +2780,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         if not self.recorder.active:
             if callable(sync): sync()
             return
-        key = {"Adaptive hopping + CV / LSV": "adaptive", "Adaptive hopping + I-t": "adaptive_it", "CV": "cv", "Approach": "approach", "Approach + CV": "approach_cv", "Approach + CV scan-rate series": "approach_cv_series", "Approach then IT": "approach_it", "Scan Hopping CV": "scan_cv", "Scan Hopping IT": "scan_it", "Combinatorial Scan Hopping CV": "combinatorial_cv", "Combinatorial Scan Hopping IT": "combinatorial_it"}.get(self.recorder.name)
+        key = RECORDERS.get(self.recorder.name)
         if key is None:
             if callable(sync): sync()
             return
@@ -2787,7 +2805,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
                 if worker is None: samples, acquisition_error = self.backend.read_samples(), None
                 else: drained = worker.drain(); samples, acquisition_error = drained.samples, drained.error
                 EChemTipsApp._consume_acquired(self, samples, finalize=False)
-                key = {"Adaptive hopping + CV / LSV": "adaptive", "Adaptive hopping + I-t": "adaptive_it", "CV": "cv", "Approach": "approach", "Approach + CV": "approach_cv", "Approach + CV scan-rate series": "approach_cv_series", "Approach then IT": "approach_it", "Scan Hopping CV": "scan_cv", "Scan Hopping IT": "scan_it", "Combinatorial Scan Hopping CV": "combinatorial_cv", "Combinatorial Scan Hopping IT": "combinatorial_it"}.get(self.recorder.name)
+                key = RECORDERS.get(self.recorder.name)
                 terminal = bool(self.recorder.active and key is not None and EChemTipsApp._experiments_for(self)[key].state in (ExperimentState.COMPLETE, ExperimentState.ABORTED))
                 if terminal and worker is not None:
                     final = worker.pause_and_snapshot(); EChemTipsApp._consume_acquired(self, final.samples, finalize=False); samples += final.samples; acquisition_error = acquisition_error or final.error; worker.resume()
@@ -2826,8 +2844,21 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         if hasattr(self, 'desktop_status'):
             self.desktop_status.notify('eChemTips needs attention', 'An operation failed. Open instrument control for details.', error=True)
         box = QtWidgets.QMessageBox(QtWidgets.QMessageBox.Icon.Critical, "Operation could not be completed", str(message), parent=self)
-        box.setInformativeText("Check instrument state before retrying. Recording files may be partial; inspect their metadata status. Technical details can be copied from Instrument → Event history.")
-        box.setDetailedText(str(message))
+        path = self.recorder.output_path
+        state = "Connected" if self.backend.connected else "Disconnected"
+        file_state = ("Recording active" if self.recorder.active else "Last recording") + f" · {path}" if path else "No recording path available"
+        action = ("Reconnect before starting a new experiment." if workspace and workspace.recovery_required
+                  else "Check instrument state and review any partial recording before retrying.")
+        details = f"{state} · {self.settings.mode}\n{file_state}\n{action}"
+        box.setInformativeText(details)
+        report = f"{message}\n{details}"
+        box.setDetailedText(report)
+        box.setStandardButtons(QtWidgets.QMessageBox.StandardButton.Close)
+        copy = box.addButton("Copy diagnostics", QtWidgets.QMessageBox.ButtonRole.ActionRole)
+        copy.clicked.connect(lambda: QtWidgets.QApplication.clipboard().setText(report))
+        if path and workspace:
+            folder = box.addButton("Show folder", QtWidgets.QMessageBox.ButtonRole.ActionRole)
+            folder.clicked.connect(workspace.show_recording)
         box.exec()
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:

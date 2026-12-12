@@ -62,7 +62,9 @@ def preset(page, save):
     try:
         before = form_values(page)
         if save:
-            params = page.parameters(); errors = params.validate(page.app.settings)
+            params = page.parameters()
+            if hasattr(params,"region_confirmed"): params.region_confirmed = True
+            errors = params.validate(page.app.settings)
             if errors: raise ValueError('\n'.join(errors))
             payload = dict(schema=1, kind='echemtips-measurement-preset', experiment=page.recording_name,
                            polarity=page.app.settings.polarity_convention, controls=before)
@@ -83,6 +85,7 @@ def preset(page, save):
                 candidate.region_confirmed = True  # validate geometry only, never authorize motion
             errors = candidate.validate(page.app.settings)
             if errors: raise ValueError('\n'.join(errors))
+        if hasattr(page,'setup_ui'): page.setup_ui.remember()
         page.app.toast('Preset saved' if save else 'Preset loaded and validated; no movement commanded', 'success')
     except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:
         if before is not None: restore_form(page, before)
@@ -101,12 +104,26 @@ class LayoutWorkspace(QtCore.QObject):
         self.sidebar_toggle = toggle; sidebar.setVisible(toggle.isChecked())
         toggle.setShortcut('Ctrl+B'); toggle.toggled.connect(sidebar.setVisible)
         view.addAction('Experiment library…', app.open_library).setShortcut('Ctrl+K')
+        self.compact = view.addAction("Compact sidebar")
+        self.compact.setCheckable(True)
+        def _compact(enabled):
+            sidebar.setProperty("compact", enabled)
+            for i in (0,1): sidebar.layout().itemAt(i).widget().setVisible(not enabled)
+            for name,nav in app.nav_buttons.items():
+                nav.setText("" if enabled else name.replace("I-t","I–t"))
+            app.library_button.setText("" if enabled else "All experiments…")
+            sidebar.setFixedWidth(84 if enabled else max(225,max(w.sizeHint().width() for w in app.nav_buttons.values())+28))
+        self.compact.toggled.connect(_compact)
+        self.compact.setChecked(self.store.value("compact",False,type=bool))
         for name, page in app.pages.items():
             if not getattr(page, 'experiment_key', ''): continue
             root = page.body.layout()
             if root.count() == 2:
                 setup, plots = root.takeAt(0).widget(), root.takeAt(0).widget()
                 page.setup_panel = setup
+                if isinstance(setup,Q.QScrollArea):
+                    from .setup_ui import SetupPanel
+                    page.setup_ui = SetupPanel(page,setup)
                 setup.setMaximumWidth(16777215)
                 split = Q.QSplitter(); split.setChildrenCollapsible(False)
                 split.addWidget(setup); split.addWidget(plots); split.setStretchFactor(1, 1)
@@ -144,6 +161,7 @@ class LayoutWorkspace(QtCore.QObject):
 
     def save(self):
         """Persist window geometry and per-experiment split/tab choices."""
+        self.store.setValue("compact",self.compact.isChecked())
         self.store.setValue('geometry', self.app.saveGeometry())
         self.store.setValue('sidebar_visible', self.sidebar_toggle.isChecked())
         for name, splitter in self.splitters.items():

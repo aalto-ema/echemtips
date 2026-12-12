@@ -64,6 +64,13 @@ class OperatorWorkspace(QtCore.QObject):
         recording = a.recorder.output_path
         suffix = (' · Recording: ' + recording.name) if a.recorder.active and recording else ''
         recording_state = f' · REC {a.recorder.sample_count:,} samples' if a.recorder.active else ''
+        if a.recorder.active:
+            pending = getattr(a.recorder,"backlog",0)
+            suffix += f" · {pending:,} samples queued"
+            if pending>4096: recording_state += f" · {pending:,} queued"
+            if recording:
+                try: suffix += f" · {recording.stat().st_size/1e6:.2f} MB"
+                except OSError: pass
         self.state.setText(f'{a.settings.mode.upper()} · {state}{recording_state}')
         self.state.setToolTip((reason or 'Ready for a new experiment') + suffix)
         self.state.setStyleSheet('padding: 4px 10px; font-weight: bold;' + ('color: #a95e06;' if a.settings.mode == 'Simulation' else ''))
@@ -137,6 +144,9 @@ class OperatorWorkspace(QtCore.QObject):
             values["feedback_threshold_na"] = values["feedback_threshold"]
         if 'feedback_threshold_na' in values:
             summary += f"\nContact threshold: {values['feedback_threshold_na'] * 1000:g} pA"
+        from .program import preview
+        phases, estimate = preview(params,self.app.settings)
+        summary += "\n" + " → ".join(phases) + "\n" + estimate
         if self.app.settings.mode != 'Simulation':
             summary += '\n\nConfirm wiring, safe travel path and polarity before starting.'
         from .experiment_details import request_details

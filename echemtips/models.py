@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .program import cycle_seconds, pulses
 from dataclasses import asdict, dataclass, field
 import json
 import math
@@ -492,11 +493,7 @@ class ApproachITParameters(ApproachParameters, ConditioningParameters):
         """Expand all cycles into labelled ``(potential, duration, stage)`` steps."""
         steps: list[tuple[float, float, str]] = []
         for _ in range(self.cycles):
-            steps.extend((
-                (self.initial_potential_v, self.initial_hold_s, "initial"),
-                (self.step_potential_v, self.step_hold_s, "pulse"),
-                (self.return_potential_v, self.return_hold_s, "return"),
-            ))
+            steps.extend(pulses(self))
         return self.conditioning_steps('pre') + steps + self.conditioning_steps('post')
 
     def validate(self, settings: AppSettings) -> list[str]:
@@ -739,13 +736,7 @@ class ScanHoppingCVParameters(BoundedScanRetraction, ConditioningParameters, Mot
              else self.retract_distance_for_point(point)), 'retract', self.retract_rate_um_s)
             for point in range(self.execution_point_count)
         )
-        cv_per_point = self.cycles * (
-            abs(self.cv_vertex1_v - self.cv_start_v)
-            + abs(self.cv_vertex2_v - self.cv_vertex1_v)
-            + abs(self.cv_start_v - self.cv_vertex2_v)
-        ) / self.cv_scan_rate_v_s
-        if self.waveform == "LSV":
-            cv_per_point = abs(self.cv_vertex1_v - self.cv_start_v) / self.cv_scan_rate_v_s
+        cv_per_point = self.cycles * cycle_seconds(self)
         return lateral + repeated_approaches + retracts + self.execution_point_count * (self.settling_time_s + cv_per_point + self.conditioning_duration())
 
     @staticmethod
@@ -961,11 +952,7 @@ class ScanHoppingITParameters(BoundedScanRetraction, ConditioningParameters, Mot
         """Expand all cycles into labelled potential/hold steps."""
         steps: list[tuple[float, float, str]] = []
         for _ in range(self.cycles):
-            steps.extend((
-                (self.initial_potential_v, self.initial_hold_s, "initial"),
-                (self.step_potential_v, self.step_hold_s, "pulse"),
-                (self.return_potential_v, self.return_hold_s, "return"),
-            ))
+            steps.extend(pulses(self))
         return self.conditioning_steps('pre') + steps + self.conditioning_steps('post')
 
     def validate(self, settings: AppSettings) -> list[str]:

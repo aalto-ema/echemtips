@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .program import sweeps
 from dataclasses import dataclass
 from enum import Enum
 from .conditioning import conditioned, tick_conditioning, set_phase, phase_code
@@ -494,9 +495,9 @@ class ScanHoppingCVExperiment:
             self._map_step = 0
             self._map_previous = None
         p = self._map_program
-        targets = (p.cv_start_v, p.cv_vertex1_v, p.cv_vertex2_v, p.cv_start_v)
+        legs = sweeps(p)
         leg = self._map_step % 3
-        start, end = targets[leg:leg+2]
+        start, end = legs[leg]
         voltage, current = sample.voltage1_v, sample.current1_na
         target = self.params.map_potential_v
         previous = self._map_previous
@@ -504,12 +505,13 @@ class ScanHoppingCVExperiment:
             # Switch on reversal at the expected vertex, ignoring small ADC jitter.
             direction = 1 if end > start else -1
             near = abs(previous[0]-end) <= max(.005, abs(end-start)*.03)
-            if near and ((voltage-previous[0])*direction < -.0001 or
-                         (leg == 2 and (voltage-end)*direction > 0 and
-                          (targets[1]-targets[0])*direction > 0)):
+            next_direction = legs[(leg+1)%3][1] - end
+            reversing = next_direction*direction < 0
+            if (reversing and near and (voltage-previous[0])*direction < -.0001 or
+                    not reversing and (previous[0]-end)*direction <= 0 < (voltage-end)*direction):
                 self._map_step += 1
                 leg = self._map_step % 3
-                start, end = targets[leg:leg+2]
+                start, end = legs[leg]
         self._map_previous = voltage, current
         if p.waveform == "LSV" and (self.params.map_segment or self.params.map_cycle != 1):
             return

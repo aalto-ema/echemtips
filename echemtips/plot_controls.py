@@ -16,6 +16,7 @@ class PlotControls(QtCore.QObject):
         if live:
             self.freeze = menu.addAction('Freeze display (recording continues)')
             self.freeze.setCheckable(True); self.freeze.toggled.connect(self.set_frozen)
+        menu.addAction("Maximize plot…",self.expand)
         menu.addAction('Export figure…', self.export)
         if not live:
             from .analysis_export import export_plot_csv
@@ -27,6 +28,37 @@ class PlotControls(QtCore.QObject):
         self.cursor = pg.InfiniteLine(angle=90, movable=False, pen=pg.mkPen('#607386', width=1))
         self.cursor.setVisible(False); plot.graph.addItem(self.cursor, ignoreBounds=True)
         self.proxy = pg.SignalProxy(plot.graph.scene().sigMouseMoved, rateLimit=15, slot=self._hover)
+
+    def expand(self):
+        """Enlarge one live widget without disconnecting acquisition or exports."""
+        if getattr(self,"dialog",None): return
+        parent = self.plot.parentWidget()
+        layout = parent.layout()
+        if not layout: return
+        placeholder = Q.QWidget()
+        if not layout.replaceWidget(self.plot,placeholder): return
+        dialog = self.dialog = Q.QDialog(parent)
+        dialog.setWindowTitle("eChemTips — Plot")
+        root = Q.QVBoxLayout(dialog)
+        row = Q.QHBoxLayout()
+        close = Q.QPushButton("Restore plot")
+        close.clicked.connect(dialog.close)
+        row.addWidget(close)
+        origin = parent
+        while origin and not hasattr(origin,"emergency_stop"): origin = origin.parentWidget()
+        if origin:
+            from .qt_common import button
+            row.addWidget(button("EMERGENCY STOP",origin.emergency_stop,"danger"))
+        root.addLayout(row)
+        root.addWidget(self.plot)
+        def _restore():
+            layout.replaceWidget(placeholder,self.plot)
+            self.plot.show()
+            placeholder.deleteLater()
+            self.dialog = None
+            dialog.deleteLater()
+        dialog.finished.connect(_restore)
+        dialog.showMaximized()
 
     def _manual(self, *_):
         self.manual = True

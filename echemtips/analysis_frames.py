@@ -3,14 +3,13 @@ from dataclasses import dataclass
 import numpy as np
 from .analysis_core import AnalysisError, _target_index
 
-LEG_NAMES = ("Start → Vertex 1", "Vertex 1 → Vertex 2", "Vertex 2 → Start")
+from .program import LEG_NAMES, vertices, pulses
 
 def cv_targets(dataset):
     """Return the saved waveform, in its recorded polarity convention."""
     p = dataset.metadata.get("parameters") or {}
     try:
-        return tuple(float(p[a] if a in p else p[b]) for a,b in
-                     (("cv_start_v","start_v"),("cv_vertex1_v","vertex1_v"),("cv_vertex2_v","vertex2_v")))
+        return vertices(p)
     except (KeyError, TypeError, ValueError):
         raise AnalysisError("CV waveform metadata is required; use Set CV program first.")
 
@@ -67,8 +66,9 @@ def it_surface_rows(dataset, selection):
     """
     p=dataset.metadata.get("parameters") or {}
     try:
-        levels=[float(p[k]) for k in ("initial_potential_v","step_potential_v","return_potential_v")]
-        holds=[float(p[k]) for k in ("initial_hold_s","step_hold_s","return_hold_s")]
+        steps=pulses(p)
+        levels=[float(e) for e,_,_ in steps]
+        holds=[float(t) for _,t,_ in steps]
         cycles=int(p.get("cycles",1))
     except (KeyError,TypeError,ValueError): return None
     if not np.isfinite(levels+holds).all() or not 1<=cycles<=10000: return None

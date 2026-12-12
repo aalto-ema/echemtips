@@ -14,27 +14,40 @@ class ExperimentEntry:
     description: str
     page_factory: str
     experiment_key: str = ""
+    controller: str = ""
+    recording_name: str = ""
+    parameter_model: str = ""
+
+    @property
+    def capabilities(self):
+        """Describe analysis and simulation capabilities for library consumers."""
+        return tuple(v for v in ("simulation" if self.controller else "",
+            "maps" if "Scan" in self.controller or self.controller=="AdaptiveExperiment" else "",
+            "I-t" if "IT" in self.parameter_model else "CV/LSV" if "CV" in self.parameter_model or self.experiment_key=="adaptive" else "") if v)
+
 
 
 EXPERIMENTS = (
-    ExperimentEntry("Adaptive hopping + CV / LSV", "Scanning", "Adaptive spatial search with a tilt survey and a current objective at a selected potential, cycle and sweep segment.", "AdaptivePage", "adaptive"),
-    ExperimentEntry("Adaptive hopping + I-t", "Scanning", "Adaptive spatial search with potential steps and a current objective in a selected cycle and time window.", "AdaptiveITPage", "adaptive_it"),
+    ExperimentEntry("Adaptive hopping + CV / LSV", "Scanning", "Adaptive spatial search with a tilt survey and a current objective at a selected potential, cycle and sweep segment.", "AdaptivePage", "adaptive", "AdaptiveExperiment", "Adaptive hopping + CV / LSV", "AdaptiveParameters"),
+    ExperimentEntry("Adaptive hopping + I-t", "Scanning", "Adaptive spatial search with potential steps and a current objective in a selected cycle and time window.", "AdaptiveITPage", "adaptive_it", "AdaptiveExperiment", "Adaptive hopping + I-t", "AdaptiveITParameters"),
     ExperimentEntry("Watch current", "Monitoring", "Monitor both current channels over time.", "WatchPage"),
     ExperimentEntry("Watch position", "Monitoring", "Monitor measured X, Y and Z positions.", "WatchPositionPage"),
     ExperimentEntry("Preflight", "Setup and diagnostics", "Guided checks before an experiment.", "PreflightPage"),
     ExperimentEntry("Characterize pipette", "Setup and diagnostics", "Measure pipette resistance and response.", "PipetteCharacterizationPage"),
-    ExperimentEntry("CV", "Single-point", "Standalone cyclic voltammetry (CV) or linear sweep voltammetry (LSV) without an approach.", "StandaloneCVPage", "cv"),
-    ExperimentEntry("Approach", "Single-point", "Approach a surface using current feedback.", "StandaloneApproachPage", "approach"),
-    ExperimentEntry("Approach + CV", "Single-point", "Detect contact, then record CV or one-way LSV.", "ApproachCVPage", "approach_cv"),
-    ExperimentEntry("Approach + CV scan-rate series", "Single-point", "One contact, then CV or LSV at an ordered list of scan rates.", "ApproachCVSeriesPage", "approach_cv_series"),
-    ExperimentEntry("Approach + I-t", "Single-point", "Detect contact, then measure potential steps and current over time.", "ApproachITPage", "approach_it"),
-    ExperimentEntry("Scan hopping + CV", "Scanning", "Repeat one CV or one-way LSV program at every surface hop.", "ScanHoppingCVPage", "scan_cv"),
-    ExperimentEntry("Scan hopping + I-t", "Scanning", "Repeat one potential-step program and measure current over time at every hop.", "ScanHoppingITPage", "scan_it"),
-    ExperimentEntry("Combinatorial scan + CV / LSV", "Combinatorial", "Plan CV/LSV recipes, parameter matrices and row-block, interleaved or randomized assignments.", "CombinatorialCVPage", "combinatorial_cv"),
-    ExperimentEntry("Combinatorial scan + I-t", "Combinatorial", "Plan potential-step recipes and compare conditions across surface landings.", "CombinatorialITPage", "combinatorial_it"),
+    ExperimentEntry("CV", "Single-point", "Standalone cyclic voltammetry (CV) or linear sweep voltammetry (LSV) without an approach.", "StandaloneCVPage", "cv", "CVExperiment", "CV", "CVParameters"),
+    ExperimentEntry("Approach", "Single-point", "Approach a surface using current feedback.", "StandaloneApproachPage", "approach", "ApproachExperiment", "Approach", "ApproachParameters"),
+    ExperimentEntry("Approach + CV", "Single-point", "Detect contact, then record CV or one-way LSV.", "ApproachCVPage", "approach_cv", "ApproachCVExperiment", "Approach + CV", "ApproachCVParameters"),
+    ExperimentEntry("Approach + CV scan-rate series", "Single-point", "One contact, then CV or LSV at an ordered list of scan rates.", "ApproachCVSeriesPage", "approach_cv_series", "ApproachCVExperiment", "Approach + CV scan-rate series", "ApproachCVParameters"),
+    ExperimentEntry("Approach + I-t", "Single-point", "Detect contact, then measure potential steps and current over time.", "ApproachITPage", "approach_it", "ApproachITExperiment", "Approach then IT", "ApproachITParameters"),
+    ExperimentEntry("Scan hopping + CV", "Scanning", "Repeat one CV or one-way LSV program at every surface hop.", "ScanHoppingCVPage", "scan_cv", "ScanHoppingCVExperiment", "Scan Hopping CV", "ScanHoppingCVParameters"),
+    ExperimentEntry("Scan hopping + I-t", "Scanning", "Repeat one potential-step program and measure current over time at every hop.", "ScanHoppingITPage", "scan_it", "ScanHoppingITExperiment", "Scan Hopping IT", "ScanHoppingITParameters"),
+    ExperimentEntry("Combinatorial scan + CV / LSV", "Combinatorial", "Plan CV/LSV recipes, parameter matrices and row-block, interleaved or randomized assignments.", "CombinatorialCVPage", "combinatorial_cv", "ScanHoppingCVExperiment", "Combinatorial Scan Hopping CV", "ScanHoppingCVParameters"),
+    ExperimentEntry("Combinatorial scan + I-t", "Combinatorial", "Plan potential-step recipes and compare conditions across surface landings.", "CombinatorialITPage", "combinatorial_it", "ScanHoppingITExperiment", "Combinatorial Scan Hopping IT", "ScanHoppingITParameters"),
     ExperimentEntry("Move piezo", "Setup and diagnostics", "Manually position X, Y and Z piezos.", "MovePiezoPage"),
     ExperimentEntry("Settings", "Setup and diagnostics", "Instrument, recording and display preferences.", "SettingsPage"),
 )
+MANAGED = {e.experiment_key:e for e in EXPERIMENTS if e.experiment_key}
+RECORDERS = {e.recording_name:e.experiment_key for e in MANAGED.values()}
 DEFAULT_FAVORITES = ["Watch current", "Watch position", "Approach + CV", "Approach + I-t",
                      "Scan hopping + CV", "Scan hopping + I-t"]
 ANCHORED = {"Move piezo", "Settings"}

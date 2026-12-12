@@ -7,6 +7,7 @@ Neither model establishes collision freedom on an unknown sample.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from .program import cycle_seconds
 from dataclasses import asdict, dataclass, field, fields, replace
 import json
 import math
@@ -623,9 +624,7 @@ class AdaptiveExperiment:
         """Include the entire waveform when deciding whether another landing fits."""
         p=self.params
         if isinstance(p,AdaptiveITParameters): return sum(t for _,t,_ in p.it_steps())
-        span=abs(p.cv_vertex1_v-p.cv_start_v)
-        if p.waveform=='CV': span+=abs(p.cv_vertex2_v-p.cv_vertex1_v)+abs(p.cv_start_v-p.cv_vertex2_v)
-        return span*p.cycles/p.cv_scan_rate_v_s
+        return cycle_seconds(p)*p.cycles + p.conditioning_duration()
 
     def _retract_speed(self):
         """Match the child program's retraction speed for travel and budgets."""
