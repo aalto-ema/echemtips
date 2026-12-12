@@ -4,6 +4,16 @@ from pathlib import Path
 from PySide6 import QtCore, QtWidgets as Q
 
 
+def _sidecar(source):
+    if source.suffix.lower() != ".csv":
+        return None
+    path = source.with_suffix(".json")
+    if not path.exists():
+        return None
+    import hashlib
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 class AnalysisWorkspace(QtCore.QObject):
     """Save analysis choices, not copied recordings or executable objects."""
     def __init__(self, window):
@@ -40,7 +50,7 @@ class AnalysisWorkspace(QtCore.QObject):
             values[key] = widget.currentText() if isinstance(widget, Q.QComboBox) else widget.isChecked() if isinstance(widget, Q.QCheckBox) else widget.text() if isinstance(widget, Q.QLineEdit) else widget.value()
         stat = w.source_dataset.path.stat()
         return dict(schema=1, kind='echemtips-analysis-session', source=str(w.source_dataset.path),
-                    source_size=stat.st_size, source_mtime_ns=stat.st_mtime_ns,
+                    metadata_sha256=_sidecar(w.source_dataset.path), source_size=stat.st_size, source_mtime_ns=stat.st_mtime_ns,
                     condition=w.condition_selector.currentData(), controls=values, tab=w.tabs.currentIndex(),
                     map_crop=w.map_panel.crop_bounds, movie_crop=w.movie_panel.crop_bounds,
                     reference_config=w.reference_config,
@@ -80,6 +90,8 @@ class AnalysisWorkspace(QtCore.QObject):
             payload = json.loads(Path(path).read_text())
             if payload.get('schema') != 1 or payload.get('kind') != 'echemtips-analysis-session': raise ValueError('Unsupported analysis session.')
             source = Path(payload['source']); stat = source.stat()
+            if "metadata_sha256" in payload and _sidecar(source) != payload["metadata_sha256"]:
+                raise ValueError("Recording metadata changed. Review the recording before applying this session.")
             if stat.st_size != payload['source_size'] or stat.st_mtime_ns != payload['source_mtime_ns']:
                 raise ValueError('The source recording has changed. Open it normally and review the analysis instead.')
             self._restore(payload['controls'], smoothing_only=True)

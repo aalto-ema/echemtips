@@ -52,3 +52,24 @@ class AuditTests(unittest.TestCase):
             dict(parameters=dict(waveform="LSV",cv_start_v=0,cv_vertex1_v=1,cv_vertex2_v=-.4,cycles=1),
                  scan_grid=dict(path="adaptive",pixels=[dict(scan_pixel=0,valid=False)])))
         self.assertEqual(extract_cv_cycles(data),[])
+
+    def test_native_roundtrip(self):
+        from echemtips.data import BackgroundRecorder
+        from echemtips.recording_io import export_raw, read_native
+        with TemporaryDirectory() as folder:
+            for fmt in ("HDF5","CSV + JSON"):
+                r = BackgroundRecorder()
+                r.start("Scan",AppSettings(save_directory=folder,recording_format=fmt),ScanHoppingCVParameters())
+                r.submit([Sample(i*.00257,1,2,3,.5,0,.0001,0,scan_pixel=0 if i<2048 else -2)
+                          for i in range(2050)])
+                path = r.finish(status="aborted")
+                ds = AnalysisDataset.load(path)
+                self.assertEqual(len(ds.rows),2048)
+                self.assertEqual(ds.metadata["status"],"aborted")
+                if fmt=="HDF5":
+                    out = export_raw(path,Path(folder)/"recovered.csv")
+                    _,rows,meta=read_native(path)
+                    self.assertEqual(len(rows),2050)
+                    self.assertEqual(meta["sample_count"],2050)
+                    np.testing.assert_array_equal(ds.rows.matrix, AnalysisDataset.load(out).rows.matrix)
+                    with self.assertRaises(ValueError):export_raw(path,out)

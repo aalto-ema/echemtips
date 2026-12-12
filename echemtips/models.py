@@ -92,6 +92,7 @@ class AppSettings:
     hardware_watchdog_margin_s: float = 30.0
     save_directory: str = "data"
     auto_save: bool = True
+    recording_format: str = "CSV + JSON"
     display_max_points: int = 12_000
     map_view_mode: str = "square"
     map_footprint_diameter_um: float = 1.0
@@ -119,6 +120,8 @@ class AppSettings:
     def validate(self) -> list[str]:
         """Return all invalid setting messages without mutating the instance."""
         errors: list[str] = []
+        if self.recording_format not in ("CSV + JSON", "HDF5"):
+            errors.append("Unknown recording format.")
         if not isinstance(self.mode, str) or self.mode not in {"Simulation", "NI FPGA"}:
             errors.append("Connection mode must be Simulation or NI FPGA.")
         if not isinstance(self.hardware_transport, str) or self.hardware_transport not in {"Auto", "USB R Series", "PCIe/PXI R Series"}:

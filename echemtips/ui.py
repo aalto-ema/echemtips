@@ -25,7 +25,7 @@ from .adaptive_ui import create_adaptive_it_page as AdaptiveITPage
 from .acquisition import AcquisitionDrain, AcquisitionWorker
 from .branding import application_icon, configure_application_identity, logo_label
 from .backends import BackendError, InstrumentBackend, create_backend
-from .data import DataRecorder
+from .data import DataRecorder, BackgroundRecorder
 from .rate_editor import ScanRateEditor
 from .navigation import EXPERIMENTS, ANCHORED, FavoriteStore, ExperimentLibrary
 from .diagnostics import (
@@ -1991,6 +1991,9 @@ class SettingsPage(BasePage):
         data_row = QtWidgets.QWidget(); data_layout = _hbox(data_row); self.save_directory = Field("Data folder", app.settings.save_directory); data_layout.addWidget(self.save_directory, 1); data_layout.addWidget(button("Browse…", self.browse_data_folder), 0, QtCore.Qt.AlignmentFlag.AlignBottom)
         self.auto_save = Check("Automatically save completed experiments", app.settings.auto_save)
         sv.addWidget(data_row); sv.addWidget(self.auto_save)
+        self.recording_format = Choice(["CSV + JSON", "HDF5"], app.settings.recording_format)
+        sv.addWidget(label("Recording format", "muted"))
+        sv.addWidget(self.recording_format)
         from .experiment_details import request_details
         sv.addWidget(button("Experiment details defaults…", lambda: request_details(app, defaults=True)))
         display = Card("Display", help_text="Plot buffers are decimated for responsive viewing; recordings retain every acquired sample.")
@@ -2118,7 +2121,7 @@ class SettingsPage(BasePage):
             mode=self.mode.get(), resource=self.resource.variable.get().strip(), bitfile=self.bitfile.text().strip(), hardware_transport=self.transport.get(),
             x_range_um=self.x_range.float(), y_range_um=self.y_range.float(), z_range_um=self.z_range.float(), x_bipolar=self.x_bipolar.get(), y_bipolar=self.y_bipolar.get(), z_bipolar=self.z_bipolar.get(),
             polarity_convention=self.polarity.get(), command_voltage_ratio=self.command_ratio.float(), current1_v_per_na=self.sensitivity1.float(), current2_v_per_na=self.sensitivity2.float(), sample_time_us=self.sample_time.integer(), samples_per_point=self.samples_per_point.integer(),
-            hardware_ready_timeout_s=self.ready_timeout.float(), hardware_watchdog_margin_s=self.watchdog_margin.float(), save_directory=str(data_folder), auto_save=self.auto_save.get(),
+            hardware_ready_timeout_s=self.ready_timeout.float(), hardware_watchdog_margin_s=self.watchdog_margin.float(), save_directory=str(data_folder), auto_save=self.auto_save.get(), recording_format=self.recording_format.get(),
             display_max_points=self.display_max_points.integer(),
             map_view_mode="circular" if self.map_view.get() == "Circular footprints" else "square",
             map_footprint_diameter_um=self.map_footprint.float(),
@@ -2188,7 +2191,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         self.favorite_store = FavoriteStore(self.store.path)
         self.favorites = self.favorite_store.load()
         self.library = None
-        self.backend: InstrumentBackend = create_backend(self.settings, self.driver_module); self._acquisition: AcquisitionWorker | None = None; self.recorder = DataRecorder(); self._sample: Sample | None = None
+        self.backend: InstrumentBackend = create_backend(self.settings, self.driver_module); self._acquisition: AcquisitionWorker | None = None; self.recorder = BackgroundRecorder(); self._sample: Sample | None = None
         self._make_experiments(); self._build_shell(); self._build_pages(); self.show_page("Watch current"); self._set_connection_ui(False)
         self._apply_display_settings()
         analysis_menu = self.menuBar().addMenu("Analysis")
@@ -2747,7 +2750,10 @@ class EChemTipsApp(QtWidgets.QMainWindow):
                 context = self.backend.hardware_approach_context(sample.line_number)
                 if context.startswith("cv:"):
                     sample.cv_rate_index = int(context.split(":")[1])
-        for sample in samples: self.recorder.append(sample)
+        if isinstance(self.recorder, BackgroundRecorder):
+            self.recorder.submit(samples)
+        else:
+            for sample in samples: self.recorder.append(sample)
         if finalize: self._finalize_experiments(bool(samples))
 
     def _finalize_experiments(self, had_samples: bool) -> None:

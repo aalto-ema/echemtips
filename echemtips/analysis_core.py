@@ -85,6 +85,15 @@ class AnalysisDataset:
         source_path = Path(path).expanduser().resolve()
         if not source_path.exists():
             raise AnalysisError(f"Recording not found: {source_path}")
+        if source_path.suffix.lower() in (".h5", ".hdf5"):
+            from .recording_io import read_native
+            try:
+                columns, rows, metadata = read_native(source_path)
+                if not len(rows) or not np.isfinite(rows[:,columns.index("elapsed_s")]).all():
+                    raise ValueError("Missing or invalid timestamps")
+                return cls(source_path, columns, NumericRows(columns, rows), metadata)
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                raise AnalysisError(f"Cannot read native recording: {exc}") from exc
         if source_path.suffix.casefold() != ".csv":
             try:
                 recording = load_legacy(source_path)
@@ -175,6 +184,13 @@ class CVCycle:
 
     def peak_summary(self, column: str) -> tuple[float, float, float, float]:
         """Return maximum/minimum current and their corresponding potentials."""
+        if isinstance(self.rows, NumericRows):
+            currents = self.rows.matrix[:,self.rows.columns.index(column)]
+            potentials = self.rows.matrix[:,self.rows.columns.index("voltage1_v")]
+            if not np.isfinite(currents).any():
+                return (float("nan"),)*4
+            high, low = np.nanargmax(currents), np.nanargmin(currents)
+            return tuple(float(x) for x in (currents[high],potentials[high],currents[low],potentials[low]))
         currents, potentials = self.current_na(column), self.potential_v
         high_index = max(range(len(currents)), key=currents.__getitem__)
         low_index = min(range(len(currents)), key=currents.__getitem__)
@@ -323,9 +339,10 @@ def extract_cv_cycles(dataset: AnalysisDataset) -> list[CVCycle]:
         grouped = pixel_groups(dataset)
         if grouped:
             separated: list[CVCycle] = []
+            programs = {p["scan_pixel"]: p.get("measurement_program", {}) for p in
+                        (dataset.metadata.get("scan_grid") or {}).get("pixels", []) if "scan_pixel" in p}
             for pixel, pixel_rows in grouped:
-                from .combinatorial import pixel_parameters
-                metadata = {**dataset.metadata, "parameters": pixel_parameters(dataset.metadata, pixel)}
+                metadata = {**dataset.metadata, "parameters": {**(parameters or {}), **programs.get(pixel,{})}}
                 subset = AnalysisDataset(dataset.path, dataset.columns, pixel_rows, metadata)
                 for cycle in _extract_single_cv_cycles(subset):
                     cycle.pixel = pixel

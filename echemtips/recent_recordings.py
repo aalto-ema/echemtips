@@ -11,7 +11,7 @@ def recording_from_urls(urls):
         if not url.isLocalFile(): return None
         path = Path(url.toLocalFile()).expanduser().resolve()
         if path.suffix.lower() == '.json': path = path.with_suffix('.csv')
-        if path.suffix.lower() not in {'.csv', '.tsv', '.tdms', '.set'} or not path.is_file(): return None
+        if path.suffix.lower() not in {'.h5', '.hdf5', '.csv', '.tsv', '.tdms', '.set'} or not path.is_file(): return None
         if path not in paths: paths.append(path)
     return paths[0] if len(paths) == 1 else None
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import numpy as np
 from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -56,6 +57,7 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         from .recent_recordings import RecentRecordings
         file_menu = self.menuBar().addMenu('File')
         file_menu.addAction('Open recording…', self.open_file).setShortcut(QtGui.QKeySequence.StandardKey.Open)
+        file_menu.addAction("Export full HDF5 recording as CSV + JSON…", self._export_native)
         self.recent_recordings = RecentRecordings(self, file_menu, self.load_recording)
         self.refresh_files()
         from .seccm_model_dialog import open_model_dialog
@@ -276,7 +278,7 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         """Rescan the selected folder for supported recording formats."""
         self.folder_label.setText(str(self.data_folder))
         self.folder_label.setToolTip(str(self.data_folder))
-        supported = {".csv", ".tdms", ".tsv", ".set"}
+        supported = {".h5", ".hdf5", ".csv", ".tdms", ".tsv", ".set"}
         try:
             self.file_paths = sorted(
                 (path for path in self.data_folder.iterdir() if path.is_file() and path.suffix.casefold() in supported),
@@ -303,11 +305,24 @@ class AnalysisWindow(QtWidgets.QMainWindow):
             self.data_folder = Path(chosen).resolve()
             self.refresh_files()
 
+    def _export_native(self):
+        from .recording_io import export_raw
+        if self.loading or not self.source_dataset or self.source_dataset.path.suffix.lower() not in (".h5",".hdf5"):
+            self.statusBar().showMessage("Open an HDF5 recording first.")
+            return
+        source = self.source_dataset.path
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, "Export raw recording", str(source.with_suffix(".csv")), "CSV (*.csv)")
+        if path:
+            try:
+                self.statusBar().showMessage(f"Exported {export_raw(source, path)} and JSON metadata")
+            except (OSError, ValueError, KeyError) as exc:
+                QtWidgets.QMessageBox.warning(self, "Recording export", str(exc))
+
     def open_file(self) -> None:
         """Prompt for one recording and load it into every analysis tab."""
         chosen, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "Open eChemTips recording", str(self.data_folder),
-            "eChemTips recordings (*.csv *.tdms *.tsv *.set);;All files (*)",
+            "eChemTips recordings (*.h5 *.hdf5 *.csv *.tdms *.tsv *.set);;All files (*)",
         )
         if chosen:
             self.load_recording(Path(chosen))
@@ -492,11 +507,12 @@ class AnalysisWindow(QtWidgets.QMainWindow):
             order = f", order {processing['polynomial_order']}" if 'polynomial_order' in processing else ""
             self.subtitle_label.setText(self.subtitle_label.text() + f" · SMOOTHED: {method} ({processing['window_samples']} samples{order})")
         self.subtitle_label.setToolTip(str(dataset.path))
-        voltage, z_values = dataset.values("voltage1_v"), dataset.values("z_um")
+        voltage, z_values = (dataset.column(key) if key in dataset.columns else np.array([])
+                             for key in ("voltage1_v","z_um"))
         self.metric_labels["samples"].setText(f"Samples: {len(dataset.rows):,}")
         self.metric_labels["duration"].setText(f"Duration: {dataset.duration_s:.2f} s")
-        self.metric_labels["voltage"].setText(f"E1: {min(voltage):.3g} to {max(voltage):.3g} V" if voltage else "E1: —")
-        self.metric_labels["z"].setText(f"Z: {min(z_values):.3g} to {max(z_values):.3g} µm" if z_values else "Z: —")
+        self.metric_labels["voltage"].setText(f"E1: {np.min(voltage):.3g} to {np.max(voltage):.3g} V" if voltage.size else "E1: —")
+        self.metric_labels["z"].setText(f"Z: {np.min(z_values):.3g} to {np.max(z_values):.3g} µm" if z_values.size else "Z: —")
         self.metric_labels["cycles"].setText(f"Complete CVs: {len(self.cycles)}")
         self.explorer.set_dataset(dataset, self.groups)
         self.map_panel.set_dataset(dataset, self.groups.get("cv", []), self.groups.get("hops", []))
@@ -592,7 +608,7 @@ class AnalysisWindow(QtWidgets.QMainWindow):
             kind = "Smoothed" if self.dataset.metadata.get("analysis_processing") else "Raw"
             self.cv_detail.setText(f"Maximum\n{maximum:+.4g} {unit} at {max_v:+.4g} V\n\nMinimum\n{minimum:+.4g} {unit} at {min_v:+.4g} V\n\n{kind} extrema; no peak fitting or baseline correction.")
         else:
-            self.cv_detail.setText(f"Overlaying {len(cycles)} of {total} selected cycles (up to 50 evenly spaced selections; exports retain all).\nCtrl/Cmd-click to select cycles. Exports retain all cycles.")
+            self.cv_detail.setText(f"Overlaying {len(cycles)} of {total} selected cycles (up to 50 evenly spaced selections; plot exports include visible curves only).\nCtrl/Cmd-click to select cycles. Export separated CVs includes all cycles.")
 
     def _refresh_table(self) -> None:
         if self.dataset is None:

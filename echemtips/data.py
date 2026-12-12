@@ -54,6 +54,7 @@ class DataRecorder:
             raise ValueError("recent_sample_limit must be positive")
         if flush_every < 1:
             raise ValueError("flush_every must be positive")
+        self._native = None
         self.samples: list[Sample] = []
         self.name = ""
         self.started_at: datetime | None = None
@@ -122,10 +123,17 @@ class DataRecorder:
             folder.mkdir(parents=True, exist_ok=True)
             csv_path = self._unique_csv_path(folder, self.started_at, name)
             metadata_path = csv_path.with_suffix(".json")
-            stream = csv_path.open("x", newline="", encoding="utf-8", buffering=1)
-            writer = csv.DictWriter(stream, fieldnames=self._csv_fieldnames)
-            writer.writeheader()
-            stream.flush()
+            if settings.recording_format == "HDF5":
+                from .recording_io import H5Stream
+                csv_path = csv_path.with_suffix(".h5")
+                metadata_path = None
+                self._native = stream = writer = H5Stream(csv_path, self._csv_fieldnames)
+            else:
+                stream = csv_path.open("x", newline="", encoding="utf-8",
+                                       buffering=65536 if self._flush_every >= 256 else 1)
+                writer = csv.DictWriter(stream, fieldnames=self._csv_fieldnames)
+                writer.writeheader()
+                stream.flush()
             self._csv_stream = stream
             self._csv_writer = writer
             self._csv_path = csv_path
@@ -137,7 +145,8 @@ class DataRecorder:
                 "status": "running",
                 "recording_schema_version": 2,
                 "csv_columns": list(self._csv_fieldnames),
-                "csv_numeric_formats": dict(self.CSV_NUMERIC_FORMATS),
+                "storage": settings.recording_format,
+                "csv_numeric_formats": {} if self._native else dict(self.CSV_NUMERIC_FORMATS),
                 "settings": self._reproduction_settings(settings),
                 "operator_metadata": dict(self._operator_snapshot),
                 "operator_metadata_source": "operator-entered; not instrument-verified",
@@ -186,12 +195,13 @@ class DataRecorder:
             if len(self.samples) >= self._recent_sample_limit:
                 self.samples.pop(0)
             self.samples.append(recorded)
-            self._csv_writer.writerow(self._sample_row(recorded))
+            self._csv_writer.writerow(recorded.as_row() if self._native else self._sample_row(recorded))
             self._sample_count += 1
             self._metadata["sample_count"] = self._sample_count
             stream = self._csv_stream
             assert stream is not None
-            stream.flush()
+            if self._flush_every < 256 and not self._native:
+                stream.flush()
             self._writes_since_sync += 1
             if self._writes_since_sync >= self._flush_every:
                 self._sync_csv()
@@ -320,22 +330,23 @@ class DataRecorder:
         if stream is not None:
             stream.flush()
             self._sync_csv()
-        self._close_csv()
         self._write_metadata()
+        self._close_csv()
         self.started_at = None
 
     def _handle_stream_error(self, exc: Exception) -> None:
         self._metadata["status"] = "error"
         self._metadata["error"] = str(exc)
         self._metadata["sample_count"] = self._sample_count
-        self._close_csv()
         self._try_write_metadata()
+        self._close_csv()
         self.started_at = None
 
     def _close_csv(self) -> None:
         stream = self._csv_stream
         self._csv_stream = None
         self._csv_writer = None
+        self._native = None
         if stream is not None:
             try:
                 stream.close()
@@ -362,6 +373,9 @@ class DataRecorder:
         if isinstance(self._parameters, (ScanHoppingCVParameters, ScanHoppingITParameters)) and "scan_grid" in self._metadata:
             self._metadata['scan_grid']['orientation_marker'] = self._scan_marker_metadata(
                 self._parameters, self._metadata.get('status', 'running'))
+        if self._native:
+            self._native.checkpoint(self._metadata)
+            return
         path = self._metadata_path
         if path is None:
             return
@@ -478,7 +492,7 @@ class DataRecorder:
         base = f"{started:%Y%m%d_%H%M%S}_{slug}"
         stem = base
         suffix = 1
-        while (folder / f"{stem}.csv").exists() or (folder / f"{stem}.json").exists():
+        while (folder / f"{stem}.h5").exists() or (folder / f"{stem}.csv").exists() or (folder / f"{stem}.json").exists():
             stem = f"{base}_{suffix:03d}"
             suffix += 1
         return stem
@@ -486,3 +500,112 @@ class DataRecorder:
     @classmethod
     def _unique_csv_path(cls, folder: Path, started: datetime, name: str) -> Path:
         return folder / f"{cls._unique_stem(folder, started, name)}.csv"
+
+
+class BackgroundRecorder:
+    """Single writer with bounded pending batches and explicit final drain.
+
+    The UI owns sample tagging. The writer owns mutable disk state. Snapshot
+    parameters only at checkpoint boundaries and when finalizing.
+    """
+
+    def __init__(self):
+        from collections import deque
+        self._pending = deque()
+        self._pool = None
+        self._writer = DataRecorder(flush_every=2**63)
+        self.operator_details = {}
+        self._attempts = None
+        self._params = None
+        self._last = 0
+
+    @property
+    def active(self):
+        """Keep recording ownership until the last batch has been drained."""
+        return self._pool is not None
+
+    @property
+    def name(self):
+        """Return the originating experiment name."""
+        return self._writer.name
+
+    @property
+    def output_path(self):
+        """Path reserved synchronously at experiment start."""
+        return self._writer.output_path
+
+    @property
+    def sample_count(self):
+        """Number of samples written so far."""
+        return self._writer.sample_count
+
+    @property
+    def backlog(self):
+        """Upper bound on queued samples since the last poll."""
+        return sum(n for _, n in self._pending)
+
+    def start(self, name, settings, parameters=None):
+        """Reserve disk output before permitting instrument movement."""
+        from concurrent.futures import ThreadPoolExecutor
+        from copy import deepcopy
+        if self.active:
+            raise RuntimeError("A recording is already active")
+        self._writer.operator_details = dict(self.operator_details)
+        self._params = parameters
+        self._writer.start(name, settings, deepcopy(parameters))
+        self._last = time.monotonic()
+        self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="recording")
+
+    def bind_attempts(self, params):
+        """Use the live adaptive supervisor for future checkpoints."""
+        self._params = params
+
+    def _batch(self, samples, snapshot, checkpoint):
+        if not self._writer.active:
+            raise OSError("Recording writer has stopped")
+        for sample in samples:
+            self._writer.append(sample)
+        if checkpoint:
+            self._writer._parameters = snapshot
+            self._writer._sync_csv()
+            self._writer._write_metadata()
+
+    def submit(self, samples):
+        """Freeze each tagged batch and surface writer failures on the next poll."""
+        from copy import deepcopy
+        if not self.active:
+            return
+        while self._pending and self._pending[0][0].done():
+            self._pending.popleft()[0].result()
+        now = time.monotonic()
+        checkpoint = now - self._last >= 1
+        if not samples and not checkpoint:
+            return
+        if checkpoint:
+            self._last = now
+        snapshot = deepcopy(self._params) if checkpoint else None
+        task = self._pool.submit(self._batch, tuple(replace(s) for s in samples), snapshot, checkpoint)
+        self._pending.append((task,len(samples)))
+        if self.backlog > 65536:
+            raise OSError("Recording backlog exceeds 65536 samples. Check disk throughput.")
+
+    def finish(self, settings=None, parameters=None, status="complete"):
+        """Wait for all pending writes, propagating errors before reporting success."""
+        if not self.active:
+            return None
+        pool, self._pool = self._pool, None
+        pool.shutdown(wait=True)
+        try:
+            for task, _ in self._pending:
+                task.result()
+        except Exception as exc:
+            if self._writer.active:
+                self._writer._handle_stream_error(exc)
+            raise OSError(f"Recording failed: {exc}") from exc
+        finally:
+            self._pending.clear()
+        return self._writer.finish(settings, parameters if parameters is not None else self._params, status)
+
+    def discard(self):
+        """Preserve any partial output with a discarded status."""
+        self.finish(status="discarded")
