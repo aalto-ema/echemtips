@@ -33,17 +33,18 @@ Persistent failures still abort recording and preserve the CSV and previous
 JSON; a `.json.tmp` file may contain the latest metadata awaiting replacement.
 Other disk errors are reported immediately.
 
-eChemTips writes one CSV measurement stream and one JSON metadata sidecar for
-each recorded experiment. This document defines recording schema version 2,
-which is the format written by the current application.
+CSV + JSON is the default recording format. HDF5 is optional. Both use
+recording schema version 2 as described below. Keep the original file
+or file pair when sharing derived plots or exporting processed data.
 
 ## File naming and lifecycle
 
 Files use the stem `YYYYMMDD_HHMMSS_experiment_name`. A numeric suffix is added
 when that name already exists, so starting a recording never overwrites an
-older result. The CSV header and JSON sidecar are created before the first
-sample. CSV rows are flushed as they arrive and synchronized periodically;
-therefore an interrupted run normally leaves a readable partial CSV.
+older result. The recorder reserves the destination before starting motion.
+The control app queues sample batches for a single background writer. It
+reports a recording error if more than 65,536 samples are pending. It drains
+queued writes before reporting successful completion.
 
 The JSON `status` is one of:
 
@@ -55,10 +56,34 @@ The JSON `status` is one of:
 | `error` | Acquisition or recording failed. The optional `error` member explains the detected failure. |
 | `discarded` | The operator discarded the run. The files remain as a trace of the operation, but analysis should exclude them by default. |
 
-Do not decide that a recording is complete merely because the CSV ends cleanly;
-read the JSON status. During a run, its checkpointed `sample_count` can lag the
-CSV by up to a small batch. The terminal metadata update supplies the final
-count.
+Check `status` before interpreting a scan. The full metadata snapshot can
+lag during acquisition. Roughly once per second the control app flushes the
+stream and appends the sample count and changes to landing and motion
+records to `.progress.jsonl`. Normal finalization replaces this journal with
+the complete metadata. Adaptive scans also write `.decisions.jsonl`.
+
+After interruption, copy all matching files together before opening the
+copy in Analysis. The loader can reconstruct partial metadata in memory
+from readable checkpoints and matching adaptive decisions. Check the last
+landing and sample times before including them. Queued rows may be lost.
+Recovery assumes a readable container and cannot guarantee recovery after
+power loss or disk damage.
+
+## Optional HDF5 storage
+
+The `.h5` container has a separate `format` identifier `eChemTips/1`.
+`samples` is a compressed, checksummed, extendible float64 matrix with
+1,024-row chunks. Use the JSON `columns` attribute for order and read only
+the first `committed` rows. The `slot` attribute selects `metadata_0` or
+`metadata_1`, a compressed byte array of JSON. Preserve integer-valued
+identifiers when converting the matrix. CSV precision limits below apply
+to the default text writer. Native storage retains full double precision.
+
+In Analysis choose **File → Export full HDF5 recording as CSV + JSON…**
+and a fresh filename. This export includes orientation markers and samples
+outside the current selection. The plotted-data export uses the active view.
+Opening a recording for interactive analysis still requires room in memory
+for the sample matrix.
 
 ## CSV columns
 

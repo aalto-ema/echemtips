@@ -179,8 +179,37 @@ FPGA reinitialization itself changes outputs; withdraw/prepare safely first.
 
 ## Recordings and analysis
 
-Keep the CSV and matching JSON together. Completed, aborted and failed runs
+In **Settings**, find **Saving**. Choose **CSV + JSON** for direct access
+to text files or **HDF5** for compressed native recording. Check a short
+simulation and a full raw export before switching a production workflow.
+Keep matching recovery journals with any interrupted recording. See the
+[recording format](DATA_FORMAT.md) for recovery and export instructions. Completed, aborted and failed runs
 have distinct terminal statuses; partial data are retained for traceability.
 Use **Analysis → Open analysis app** (F6) or **Analyze last saved recording**.
 Analysis is a separate process and does not operate hardware.
 See [Analysis](ANALYSIS_GUIDE.md) and [Troubleshooting](TROUBLESHOOTING.md).
+
+## Reviewing a scan on a laptop
+
+- Choose **View → Compact sidebar**. Drag the setup divider and collapse
+  completed sections with the arrow beside each heading. The curved arrow
+  restores the fields in that section. **Preset → Restore last run settings**
+  brings back the last setup for that experiment in the current session.
+  Confirm the travel region again when required.
+- Review the phase order and planning estimates as you edit. Storage is
+  estimated before compression. Contact time, travel, operator pauses and
+  disk overhead can change the total. The adaptive time budget is a limit
+  for planning further landings.
+- During a scan, use **Hide setup** or **Expand plots**. Hover over the
+  recording indicator to inspect file size and queued samples. If a run
+  fails, save the diagnostic details and check the recorded status before
+  starting another experiment.
+
+### Checking automatic withdrawal
+
+A candidate detachment during slow withdrawal remains provisional through
+the additional withdrawal buffer. Renewed current may invalidate the event.
+Interrupted sampling, saturated current and unstable potential can prevent
+acceleration. The configured retraction endpoint still applies. Compare the
+decision with the recorded current and Z traces and independent observations
+before relying on it for a particular electrode and electrolyte.

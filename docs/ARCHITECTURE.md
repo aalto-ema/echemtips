@@ -40,7 +40,7 @@ flowchart LR
     ACQ[AcquisitionWorker] -->|serialized read_samples| BE
     ACQ --> QUEUE[bounded complete-sample batches]
     QUEUE --> APP[Qt polling/dispatch]
-    APP --> REC[DataRecorder full-rate CSV/JSON]
+    APP --> REC[BackgroundRecorder and full-rate CSV or HDF5 writer]
     APP --> PLOT[decimated/rolling PyQtGraph views]
 ```
 
@@ -63,7 +63,10 @@ buffers.
 | `host.py` | Execution snapshots, complete-frame FIFO streaming/refilling, and UI display buffer. |
 | `ni_driver.py` | Single-owner FPGA program lifecycle, feedback/contact transitions, acknowledgements, refilling, watchdogs, context tags, and cancellation stream retirement. |
 | `acquisition.py` | Background acquisition, bounded backlog, explicit errors, and final snapshot barrier. |
-| `data.py` | Streaming CSV plus atomic/checkpointed JSON metadata and schema selection. |
+| `data.py`, `recording_io.py` | Bounded writer queue, recording schema, incremental checkpoints, CSV/JSON and native HDF5 interchange. |
+| `program.py`, `setup_ui.py` | Shared waveform segments, timing, estimates and responsive setup cards. |
+| `science.py`, `science_ui.py` | Quantitative calculations and their background execution in Analysis. |
+| `analysis_link.py` | Linked map traces, regional statistics and analysis reports. |
 | `ui.py`, `qt_common.py` | Operator pages, global ownership/actions, plots, maps, status, and persistent readback. |
 | `analysis_core.py`, `legacy_data.py` | UI-independent loading, legacy normalization, and complete-CV extraction. |
 | `analysis_window.py` | Analysis UI and cycle export. |

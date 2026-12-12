@@ -1,7 +1,7 @@
 # Analysis guide
 
 Analysis is independent of the instrument and never sends FPGA commands or
-rewrites original acquisition files. Keep the CSV and matching JSON together.
+rewrites original acquisition files. Open a native `.h5` file directly or keep the CSV and matching JSON together.
 
 ## Open and select data
 
@@ -209,3 +209,42 @@ in exports can be sensitive; review before sharing.
 
 For new experiment/provider support, see [Architecture](ARCHITECTURE.md) and
 the [API](API_REFERENCE.md). Core analysis must stay independent of Qt and hardware.
+
+## From a map to individual traces
+
+Enable **Link traces** in Hop maps, then click a landing. Choose surface,
+approach, retraction or whole hop. Use **Overlay** to compare up to 12
+responses. For a regional mean and sample standard deviation, use **Crop XY**
+and **Average visible region**. The traces use their common range. Select
+a specific CV cycle and leg for comparisons. The linked view defaults to
+cycle 1 when the map combines cycles. Approach and retraction intervals can
+include travel and conditioning holds.
+
+Use **Export → Analysis report…** to save a JSON snapshot with the current
+processing choices, selected pixels, map values and quantitative results.
+Preserve the source recording separately. A session checks the identity
+of the associated metadata as well as the data file.
+
+## Quantify
+
+Choose an analysis, channel and window, then calculate. Options depend on
+the recording. Missing estimates are blank. Use the table export for the
+numerical results and the plot export for figures.
+
+| Tool | How to interpret it |
+| --- | --- |
+| CV / LSV metrics | Choose the cycle and leg. Inspect interior peak candidates on the trace. Endpoints and reversals can be extrema without being peaks. Peak separation and magnitude ratio require both peaks. Area uses absolute potential increments in nA V. Charge uses elapsed time in nC. Positive and negative contributions are magnitudes. Net charge is signed. |
+| I–t metrics | Select a cycle and the initial hold, pulse, return or full cycle. Times are relative to the selected interval. Compare current at a chosen time, mean, endpoint, last-tenth mean, decay and integrated charge. The optional single-exponential fit reports τ only for R² ≥ 0.9 and a timescale between one sampling interval and the fitted duration. |
+| Landing quality | Review contact, program timing, abnormal currents and detachment evidence. Flags are advisory. Select rows and toggle exclusions to omit specific pixels from metrics, comparisons and benchmarks. This leaves the acquisition and adaptive replay intact. |
+| Compare conditions | Compare the original measurement programs across recipes, including replicate distributions, summary statistics and two-factor maps. Review outliers and sample heterogeneity before pooling. |
+| Adaptive replay | Step through the original objectives or use Play to recompute the spatial model and uncertainty history. Compare the path, best observed response and selection scores. A refit uses the current software and can differ from the original decision log. |
+| Benchmark current map | Choose a conventional current map with sufficient coverage and a landing budget. Compare simulated adaptive choices with raster sampling on the available absolute currents. This retrospective comparison cannot infer unmeasured sites, drift or wetting history. |
+| Noise spectrum | Choose a quiet, uniformly sampled interval of at least 16 contiguous samples. Inspect drift, detrended RMS, spectrum and threshold crossings. The suggested magnitude uses the largest fitted baseline magnitude plus six residual standard deviations. Control settings remain unchanged. |
+
+For a limiting response, select a single monotonic leg. The terminal plateau
+and half-wave estimates require stable ends and a single midpoint crossing.
+Check the chosen baseline and potential range. The peak and plateau tests
+are screening heuristics. Neither constitutes a kinetic fit. On older I–t
+recordings a stationary pulse can sometimes be isolated from the observed
+potential transition even when the complete timing is uncertain. Such rows
+are marked **Observed stationary pulse only**.
