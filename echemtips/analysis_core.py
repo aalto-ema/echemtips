@@ -100,6 +100,26 @@ class AnalysisDataset:
             except LegacyDataError as exc:
                 raise AnalysisError(str(exc)) from exc
             return cls(recording.path, recording.columns, recording.rows, recording.metadata)
+        metadata: dict[str, Any] = {}
+        metadata_path = source_path.with_suffix(".json")
+        if metadata_path.exists():
+            try:
+                loaded = json.loads(metadata_path.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    metadata = loaded
+            except (OSError, ValueError, json.JSONDecodeError) as exc:
+                metadata = {"analysis_warnings": [f"Metadata could not be read: {exc}"]}
+        # A failed write can leave a syntactically valid but truncated number.
+        # Only native interrupted CSVs guarantee a terminator for each full row.
+        interrupted = (metadata.get("status") in ("running","error") and
+                       metadata.get("recording_schema_version")==2)
+        def _terminated_rows(stream):
+            for line in stream:
+                if line.endswith(("\r","\n")):
+                    yield line
+                else:
+                    metadata.setdefault("analysis_warnings",[]).append(
+                        "Ignored an unterminated final CSV row after interruption.")
         try:
             with source_path.open(newline="", encoding="utf-8-sig") as stream:
                 header = next(csv.reader(stream), None)
@@ -113,7 +133,7 @@ class AnalysisDataset:
                 if missing:
                     raise AnalysisError(f"Missing required columns: {', '.join(sorted(missing))}")
                 try:
-                    numbers = np.loadtxt(stream, delimiter=",", ndmin=2,
+                    numbers = np.loadtxt(_terminated_rows(stream) if interrupted else stream, delimiter=",", ndmin=2,
                                          comments=None, quotechar='"')
                 except ValueError as exc:
                     raise AnalysisError(f"Invalid numeric CSV data: {exc}") from exc
@@ -127,15 +147,6 @@ class AnalysisDataset:
         if not np.isfinite(rows.matrix[:, columns.index("elapsed_s")]).all():
             raise AnalysisError("Elapsed timestamps must be finite.")
 
-        metadata: dict[str, Any] = {}
-        metadata_path = source_path.with_suffix(".json")
-        if metadata_path.exists():
-            try:
-                loaded = json.loads(metadata_path.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    metadata = loaded
-            except (OSError, ValueError, json.JSONDecodeError) as exc:
-                metadata = {"analysis_warnings": [f"Metadata could not be read: {exc}"]}
         from .recording_io import recover_progress
         recover_progress(source_path, columns, rows.matrix, metadata)
         return cls(source_path, columns, rows, metadata)

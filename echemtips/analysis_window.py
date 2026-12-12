@@ -373,10 +373,11 @@ class AnalysisWindow(QtWidgets.QMainWindow):
     def _load_selected_file(self, row: int) -> None:
         if 0 <= row < len(self.file_paths):
             path = self.file_paths[row]
-            detail = f'{path.stat().st_size / 1e6:.2f} MB'
+            detail = path.name
             try:
+                detail = f'{path.stat().st_size / 1e6:.2f} MB'
                 metadata_path = path.with_suffix('.json')
-                if metadata_path.stat().st_size < 1_000_000:
+                if path.suffix.lower()==".csv" and metadata_path.stat().st_size < 1_000_000:
                     metadata = json.loads(metadata_path.read_text())
                     detail += f" · {metadata.get('experiment', 'Unknown experiment')} · {metadata.get('status', 'unknown status')}"
             except (OSError, ValueError): pass
@@ -517,6 +518,10 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         self.processing_pending.clear()
         if self.area_config.get('mode', 'none') != 'none':
             self.context_label.setText(self.context_label.text() + ' · Density channels: ' + self.area_config['mode'] + ' area (endpoint normalization)')
+        warnings = self.dataset.metadata.get("analysis_warnings") or []
+        self.context_label.setToolTip("\n".join(map(str,warnings)))
+        if warnings:
+            self.context_label.setText(self.context_label.text() + " · " + str(warnings[0]))
         if hasattr(self, "workspace"): self.workspace.loaded()
 
     def _reset_processing(self):

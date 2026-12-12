@@ -53,6 +53,18 @@ class AuditTests(unittest.TestCase):
                  scan_grid=dict(path="adaptive",pixels=[dict(scan_pixel=0,valid=False)])))
         self.assertEqual(extract_cv_cycles(data),[])
 
+    def test_incomplete_tail_only_for_interrupted_native_csv(self):
+        import json
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/"interrupted.csv"
+            path.write_text("elapsed_s,current1_na\n0,0.12\n1,0.1")
+            self.assertEqual(len(AnalysisDataset.load(path).rows),2)
+            path.with_suffix(".json").write_text(json.dumps(dict(recording_schema_version=2,status="running")))
+            data=AnalysisDataset.load(path)
+            self.assertEqual(len(data.rows),1)
+            self.assertIn("unterminated",data.metadata["analysis_warnings"][0])
+            self.assertTrue(path.read_text().endswith("1,0.1"))
+
     def test_native_roundtrip(self):
         from echemtips.data import BackgroundRecorder
         from echemtips.recording_io import export_raw, read_native
