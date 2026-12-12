@@ -2903,6 +2903,16 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         if hasattr(self, 'desktop_status'): self.desktop_status.clear()
         if hasattr(self, "operator_workspace"): self.operator_workspace.timer.stop()
         if hasattr(self, "layout_workspace"): self.layout_workspace.save()
+        # Qt can deliver late layout events while destroying graphics labels.
+        # Release observers before their viewports and plots are torn down.
+        for page in self.pages.values():
+            setup = getattr(page, "setup_ui", None)
+            if setup is not None:
+                setup.scroll.viewport().removeEventFilter(setup)
+                setup.timer.stop()
+        self.removeEventFilter(self.recent_recordings)
+        for heatmap in self.findChildren(Heatmap):
+            heatmap.view.removeEventFilter(heatmap)
         event.accept()
 
 

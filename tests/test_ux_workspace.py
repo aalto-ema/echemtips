@@ -27,7 +27,12 @@ class WorkspaceTests(unittest.TestCase):
     def tearDown(self):
         """Close only simulated resources."""
         for e in self.w.experiments.values(): e.state = ExperimentState.COMPLETE
-        self.w.close(); self.env.stop(); self.temp.cleanup()
+        from PySide6.QtCore import QEvent
+        self.w.close()
+        self.w.deleteLater()
+        self.qt.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        self.env.stop()
+        self.temp.cleanup()
 
     def test_readiness_and_recovery(self):
         """Connected recovery-required targets cannot start an experiment."""
@@ -65,6 +70,9 @@ class WorkspaceTests(unittest.TestCase):
         self.w.close()
         self.assertFalse(self.w.poll_timer.isActive())
         self.assertFalse(self.w.operator_workspace.timer.isActive())
+        for page in self.w.pages.values():
+            if hasattr(page,"setup_ui"):
+                self.assertFalse(page.setup_ui.timer.isActive())
 
     def test_event_journal(self):
         """Operational events are retained for troubleshooting."""
