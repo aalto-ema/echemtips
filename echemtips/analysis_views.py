@@ -58,6 +58,7 @@ def export_result(parent, dataset, rows, columns, recipe, suffix):
             "normalization": dataset.metadata.get('analysis_normalization'),
             "retraction": dataset.metadata.get('analysis_retraction'),
             "retraction_config": dataset.metadata.get('analysis_retraction_config'),
+            "condition": dataset.metadata.get("analysis_condition"),
             "analysis": recipe}, indent=2, allow_nan=False)
         with target.open("w", newline="", encoding="utf-8") as stream:
             writer = csv.writer(stream); writer.writerow(columns); writer.writerows(rows)
@@ -85,9 +86,9 @@ class ExplorerPanel(QtWidgets.QWidget):
             combo.setMinimumContentsLength(12)
         for i, (caption, widget) in enumerate((("Data scope", self.provider), ("Selection", self.selection),
                                               ("X axis", self.x_signal), ("Y axis", self.y_signal))):
-            grid.addWidget(label(caption, "muted"), i // 2 * 2, i % 2)
-            grid.addWidget(widget, i // 2 * 2 + 1, i % 2)
-            grid.setColumnStretch(i % 2, 1)
+            grid.addWidget(label(caption, "muted"), 0, i)
+            grid.addWidget(widget, 1, i)
+            grid.setColumnStretch(i, 1)
         layout.addLayout(grid)
         actions = QtWidgets.QHBoxLayout()
         actions.addWidget(button("Time range / baseline…", self._edit_range))
@@ -132,11 +133,11 @@ class ExplorerPanel(QtWidgets.QWidget):
 
     def sizeHint(self):
         """Avoid a plotting widget's oversized default stretching scroll contents."""
-        return QtCore.QSize(640, 510)
+        return QtCore.QSize(640, 380)
 
     def heightForWidth(self, width):
         """Prefer the readable minimum over the plot's 480-pixel size hint."""
-        return max(510, self.minimumSizeHint().height())
+        return max(380, self.minimumSizeHint().height())
 
     def _provider_changed(self):
         self.selection.blockSignals(True); self.selection.clear()

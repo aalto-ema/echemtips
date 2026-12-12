@@ -117,8 +117,8 @@ class AnalysisWindow(QtWidgets.QMainWindow):
 
         main = QtWidgets.QWidget()
         main_layout = QtWidgets.QVBoxLayout(main)
-        main_layout.setContentsMargins(24, 18, 24, 20)
-        main_layout.setSpacing(12)
+        main_layout.setContentsMargins(12, 8, 12, 8)
+        main_layout.setSpacing(5)
         self.condition_selector = QtWidgets.QComboBox()
         self.condition_selector.setToolTip("Analyze one measurement condition at a time; raw source data remain unchanged.")
         self.condition_selector.currentIndexChanged.connect(self._condition_changed)
@@ -128,11 +128,20 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         self.subtitle_label = label("Raw traces and separately extracted voltammograms", "pageDescription", word_wrap=True)
         main_layout.addWidget(self.title_label)
         main_layout.addWidget(self.subtitle_label)
-        browse_toggle = button("Show / hide file browser", lambda: sidebar.setVisible(not sidebar.isVisible()))
+        browse_toggle = button("Recordings", lambda: sidebar.setVisible(not sidebar.isVisible()))
         main_layout.removeWidget(self.title_label)
         title_row = QtWidgets.QHBoxLayout()
         title_row.addWidget(self.title_label, 1)
         title_row.addWidget(browse_toggle)
+        self.processing_dock = QtWidgets.QDockWidget("Processing and recording",self)
+        self.processing_dock.setAllowedAreas(QtCore.Qt.DockWidgetArea.RightDockWidgetArea)
+        self.addDockWidget(QtCore.Qt.DockWidgetArea.RightDockWidgetArea,self.processing_dock)
+        panel = QtWidgets.QWidget()
+        self.processing_dock.setWidget(scroll_area(panel,minimum_width=225))
+        self.processing_dock.hide()
+        title_row.addWidget(button("Processing…",lambda: self.processing_dock.setVisible(not self.processing_dock.isVisible())))
+        side_layout = QtWidgets.QVBoxLayout(panel)
+        side_layout.addWidget(self.subtitle_label)
         main_layout.insertLayout(0, title_row)
         metrics = QtWidgets.QGridLayout()
         metrics.setSpacing(8)
@@ -141,9 +150,9 @@ class AnalysisWindow(QtWidgets.QMainWindow):
             value = label("—", "muted")
             value.setToolTip(caption)
             self.metric_labels[key] = value
-            metrics.addWidget(value, index // 3, index % 3)
-        main_layout.addLayout(metrics)
-        processing = QtWidgets.QHBoxLayout()
+            metrics.addWidget(value,index,0)
+        side_layout.addLayout(metrics)
+        processing = QtWidgets.QVBoxLayout()
         self.smoothing_enabled = QtWidgets.QCheckBox("Smooth currents")
         self.smoothing_method = QtWidgets.QComboBox()
         self.smoothing_method.addItem("Savitzky–Golay", "savitzky_golay")
@@ -170,11 +179,14 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         processing.addStretch(1)
         from .analysis_reference import edit_reference
         processing.addWidget(button('Potential reference…', lambda: edit_reference(self)))
-        main_layout.addLayout(processing)
+        side_layout.addLayout(processing)
+        side_layout.addWidget(button("Area and detachment…",lambda: self.tabs.setCurrentWidget(self.area_panel)))
+        side_layout.addWidget(button("Reset processing",self._reset_processing))
         self.context_label = label("No recording selected", "muted", word_wrap=True)
-        main_layout.addWidget(self.context_label)
+        side_layout.addWidget(self.context_label)
+        side_layout.addStretch()
         self.processing_pending = label("", "muted")
-        main_layout.addWidget(self.processing_pending)
+        side_layout.insertWidget(1,self.processing_pending)
         for widget, signal in ((self.smoothing_enabled, 'toggled'), (self.smoothing_method, 'currentIndexChanged'),
                                (self.smoothing_window, 'valueChanged'), (self.smoothing_order, 'valueChanged')):
             getattr(widget, signal).connect(lambda *_: self.processing_pending.setText('Processing changes not applied — press Apply'))
@@ -197,11 +209,16 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         self.tabs.addTab(self.area_panel, 'Area / detachment')
         self._build_table_tab()
         self._build_metadata_tab()
+        from .analysis_link import LinkedTraces, save_report
+        self.linked = LinkedTraces(self)
+        self.map_panel.layout().addWidget(self.linked)
+        self.map_panel.layout().addWidget(self.linked.split,1)
+        self.menuBar().addMenu("Export").addAction("Analysis report…",lambda:save_report(self))
         self.statusBar().showMessage("Open a recording. Source files are never edited by analysis.")
 
     def _build_raw_tab(self) -> None:
         self.explorer = ExplorerPanel()
-        self.explorer.setMinimumHeight(510)
+        self.explorer.setMinimumHeight(380)
         self.raw_current_plot = self.explorer.plot
         self.explorer_tab = scroll_area(self.explorer)
         self.tabs.addTab(self.explorer_tab, "Explore and measure")
@@ -471,7 +488,18 @@ class AnalysisWindow(QtWidgets.QMainWindow):
             self.context_label.setText(self.context_label.text() + ' · Density channels: ' + self.area_config['mode'] + ' area (endpoint normalization)')
         if hasattr(self, "workspace"): self.workspace.loaded()
 
+    def _reset_processing(self):
+        if not self.source_dataset or self.loading: return
+        self.map_panel.crop_bounds = self.movie_panel.crop_bounds = None
+        self.smoothing_enabled.setChecked(False)
+        self.reference_config = {}
+        self.explorer.bounds, self.explorer.baseline = None, 0
+        self._apply_area({})
+
     def _inspect_hop(self, pixel):
+        if self.linked.enabled.isChecked():
+            self.linked.select(pixel)
+            return
         self.tabs.setCurrentWidget(self.explorer_tab)
         self.explorer.provider.setCurrentIndex(self.explorer.provider.findData("hops"))
         selections = self.groups.get("hops", [])
@@ -515,6 +543,7 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         self.metric_labels["z"].setText(f"Z: {np.min(z_values):.3g} to {np.max(z_values):.3g} µm" if z_values.size else "Z: —")
         self.metric_labels["cycles"].setText(f"Complete CVs: {len(self.cycles)}")
         self.explorer.set_dataset(dataset, self.groups)
+        self.linked.reset()
         self.map_panel.set_dataset(dataset, self.groups.get("cv", []), self.groups.get("hops", []))
         self.movie_panel.set_dataset(dataset, self.groups)
         self.cv_current.blockSignals(True); self.cv_current.clear()
@@ -592,9 +621,11 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         self.cv_plot.y_label = "Potential E1 (V)" if view == "E vs t" else signal_label(column) if column.startswith('current_density') else "Current (nA)"
         series=[]
         for i, cycle in enumerate(cycles):
-            times=[row["elapsed_s"] for row in cycle.rows]
-            x=cycle.potential_v if view == "i vs E" else [t-times[0] for t in times]
-            y=cycle.potential_v if view == "E vs t" else cycle.current_na(column)
+            def _column(key):
+                return cycle.rows.matrix[:,cycle.rows.columns.index(key)] if hasattr(cycle.rows,"matrix") else np.array([row[key] for row in cycle.rows])
+            times = _column("elapsed_s")
+            x = _column("voltage1_v") if view=="i vs E" else times-times[0]
+            y = _column("voltage1_v" if view=="E vs t" else column)
             series.append((cycle.label,x,y,PLOT_COLORS[i % len(PLOT_COLORS)]))
             if self.overlay_original.isChecked() and self.dataset.metadata.get('analysis_processing') and view != 'E vs t' and column in ('current1_na', 'current2_na'):
                 original = next((c for c in self.original_cycles if (c.pixel, c.number, c.rate_index) == (cycle.pixel, cycle.number, cycle.rate_index)), None)

@@ -253,6 +253,8 @@ class FigureExportDialog(Q.QDialog):
             recipe=dict(options=options, source=str(dataset.path) if dataset else None,
                         selection=self.data.context, series=[s[0] for s in self.data.series],
                         cell_spacing_um=self.data.spacing if self.data.cells else None,
+                        normalization=dataset.metadata.get("analysis_normalization") if dataset else None,
+                        condition=dataset.metadata.get("analysis_condition") if dataset else None,
                         processing=dataset.metadata.get('analysis_processing') if dataset else None,
                         reference=dataset.metadata.get('analysis_reference') if dataset else None)
             from matplotlib import rc_context
