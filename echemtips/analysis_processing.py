@@ -45,6 +45,7 @@ def smooth_currents(dataset: AnalysisDataset, window: int, cycles=(), *,
             turns = active[1:][np.sign(steps[active[1:]]) != np.sign(steps[active[:-1]])]
             breaks[turns] = True
     # Extracted cycles are contiguous views into the original recording.
+    breaks[dataset.metadata.get("segment_starts", [])] = True
     stride = dataset.rows.matrix.strides[0]
     for cycle in cycles:
         if isinstance(cycle.rows, NumericRows) and np.shares_memory(cycle.rows.matrix, dataset.rows.matrix):

@@ -20,6 +20,7 @@ class Selection:
     scope: str
     pixel: int = -1
     cycle: int = 1
+    segment_starts: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -61,7 +62,7 @@ def cv_selections(dataset: AnalysisDataset, cycles=None) -> list[Selection]:
 
 
 register_provider(AnalysisProvider("recording", "Whole recording", lambda d: True,
-    lambda d: [Selection("Whole recording", d.rows, "All recorded phases")]))
+    lambda d: [Selection("Whole recording", d.rows, "All recorded phases", segment_starts=tuple(d.metadata.get("segment_starts", ())))]))
 register_provider(AnalysisProvider("hops", "Recorded hops", lambda d: "scan_pixel" in d.columns, hop_selections))
 register_provider(AnalysisProvider("cv", "Complete CV cycles", lambda d: "voltage1_v" in d.columns, cv_selections))
 
@@ -106,6 +107,10 @@ def measure(selection: Selection, x_column: str, y_column: str,
         if not np.isfinite([low, high]).all() or low > high:
             raise AnalysisError("Enter a finite time range with start ≤ end.")
         mask = (time >= low) & (time <= high)
+    breaks = np.zeros(len(time), dtype=bool)
+    if selection.segment_starts:
+        breaks[list(selection.segment_starts)] = True
+    breaks = breaks[mask]
     time = time[mask]
     x = matrix[mask, columns.index(x_column)]
     y = matrix[mask, columns.index(y_column)] - baseline
@@ -122,9 +127,10 @@ def measure(selection: Selection, x_column: str, y_column: str,
               "x_at_minimum": float(valid_x[valid_y.argmin()]),
               "x_at_maximum": float(valid_x[valid_y.argmax()])}
     if y_column in ("current1_na", "current2_na") and len(time) > 1:
-        valid_intervals = finite[:-1] & finite[1:]
+        valid_intervals = finite[:-1] & finite[1:] & ~breaks[1:]
         result["charge_nc"] = float(np.sum((np.diff(time) * (y[:-1] + y[1:]) / 2)[valid_intervals]))
         result["integrated_duration_s"] = float(np.diff(time)[valid_intervals].sum())
+    result["segment_starts"] = (np.flatnonzero(breaks[1:]) + 1).tolist()
     return x, y, result
 
 

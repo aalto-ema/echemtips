@@ -331,6 +331,8 @@ def extract_cv_cycles(dataset: AnalysisDataset) -> list[CVCycle]:
                     cycle.pixel = pixel
                     separated.append(cycle)
             return separated
+        if (dataset.metadata.get("scan_grid") or {}).get("path") == "adaptive":
+            return []
     return _extract_single_cv_cycles(dataset)
 
 

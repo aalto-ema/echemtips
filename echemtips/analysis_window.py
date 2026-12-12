@@ -354,6 +354,13 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         self._load_tasks[self._load_token] = task
         self._pool.start(task)
 
+    def _restore_condition(self):
+        if self.dataset:
+            index = self.condition_selector.findData(self.dataset.metadata.get("analysis_condition", {}).get("id"))
+            self.condition_selector.blockSignals(True)
+            self.condition_selector.setCurrentIndex(index)
+            self.condition_selector.blockSignals(False)
+
     def _cancel_loading(self):
         """Invalidate a pending load while preserving the previously displayed data."""
         self._load_token += 1
@@ -361,6 +368,7 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         for task in self._load_tasks.values(): task.cancelled = True
         self.loading = False
         self.cancel_load.hide(); self.tabs.setEnabled(True)
+        self._restore_condition()
         self.context_label.setText('Load cancelled; previous recording remains displayed')
         self.reference_config = dict(self.dataset.metadata.get('analysis_reference') or {}) if self.dataset else {}
         self.area_config = dict(self._applied_area_config)
@@ -390,6 +398,7 @@ class AnalysisWindow(QtWidgets.QMainWindow):
             self.area_config = dict(self._applied_area_config)
             self.reference_config = dict(self.dataset.metadata.get('analysis_reference') or {}) if self.dataset else {}
             if hasattr(self, 'workspace'): self.workspace.pending = None
+            self._restore_condition()
             self.context_label.setText('Loading failed; displayed data belong to the previous recording')
             self.statusBar().showMessage(error)
             QtWidgets.QMessageBox.warning(self, "Recording could not be loaded", error)

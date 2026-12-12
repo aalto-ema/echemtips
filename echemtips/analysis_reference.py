@@ -18,7 +18,7 @@ REFERENCES = {'SHE': 0.0, 'RHE': None, 'Ag/AgCl (saturated KCl)': .197,
               'Ag/AgCl (3 mol/L KCl)': .207, 'SCE (saturated KCl)': .241}
 # Only absolute E1 program potentials: amplitudes, E2, rates and timings must not shift.
 POTENTIAL_KEYS = {'start_v','vertex1_v','vertex2_v','cv_start_v','cv_vertex1_v','cv_vertex2_v',
-    'approach_potential_v','initial_potential_v','step_potential_v','return_potential_v',
+    'pre_hold_v','post_hold_v','approach_potential_v','initial_potential_v','step_potential_v','return_potential_v',
     'map_potential_v','objective_potential_v','end_v','dc_potential_v','approach_voltage_v'}
 
 
@@ -60,6 +60,8 @@ def convert_dataset(dataset, config):
         elif isinstance(value,list):
             for item in value:transform(item)
     transform(metadata.get('parameters',{}))
+    for pixel in (metadata.get('scan_grid') or {}).get('pixels', []):
+        transform(pixel.get('measurement_program', {}))
     target=config['target'] if config.get('mode','database')=='database' else config.get('custom_label','Custom reference')
     if not str(target).strip():raise ValueError('Name the output reference scale.')
     metadata['analysis_reference']={**config,'target_label':target,'sign':sign,'offset_v':offset,

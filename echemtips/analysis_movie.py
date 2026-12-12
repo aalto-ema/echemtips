@@ -321,7 +321,8 @@ class MoviePanel(QtWidgets.QWidget):
         for widget in (self.low,self.high): widget.setSuffix(' '+self.map.base_unit)
         from .analysis_crop import grid_spacing
         self.map.cell_spacing_um = frames.recipe.get('cell_spacing_um',grid_spacing(frames.coordinates.values()))
-        self.map.set_data({(yi[p["y_um"]],xi[p["x_um"]]):p["value"] for p in points},len(ys),len(xs),x_values=xs,y_values=ys)
+        adaptive = (self.dataset.metadata.get("scan_grid") or {}).get("path") == "adaptive"
+        self.map.set_data({(yi[p["y_um"]],xi[p["x_um"]]):p["value"] for p in points},len(ys),len(xs),x_values=xs, y_values=ys, view_mode="circular" if adaptive else "square")
         self.map.export_context = {**frames.recipe, 'frame_index':index, 'frame_axis_value':float(frames.axis[index])}
         unit="V" if frames.recipe["kind"]=="CV potential" else "s from surface-program start" if frames.recipe["kind"]=="I–t time" else "s from cycle start"
         reference=frames.recipe.get('potential_reference')

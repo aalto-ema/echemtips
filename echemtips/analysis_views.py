@@ -167,7 +167,8 @@ class ExplorerPanel(QtWidgets.QWidget):
         self.result = x, y, result
         self.export_button.setEnabled(True)
         self.plot.x_label, self.plot.y_label = signal_label(xcol), signal_label(ycol)
-        series = [(subset.label, x, y, COLORS["accent"])]
+        gaps = result["segment_starts"]
+        series = [(subset.label, np.insert(x, gaps, np.nan), np.insert(y, gaps, np.nan), COLORS["accent"])]
         matching_reference = self.reference is not None and self.reference[0:2] == (xcol, ycol)
         matching_reference = matching_reference and getattr(self, 'reference_scale', None) == self.dataset.metadata.get('analysis_reference')
         if matching_reference:
@@ -395,7 +396,8 @@ class MapPanel(QtWidgets.QWidget):
                 self.map.quantity = 'Topography height' if self.height.isChecked() else 'Contact Z estimate'
                 if self.flatten.isChecked(): self.map.quantity += ' · tilt removed'
             self.map.colormap_name = self.palette.currentText()
-            self.map.set_data(values, len(ys), len(xs), x_values=xs, y_values=ys)
+            adaptive = (self.dataset.metadata.get("scan_grid") or {}).get("path") == "adaptive"
+            self.map.set_data(values, len(ys), len(xs), x_values=xs, y_values=ys, view_mode="circular" if adaptive else "square")
             self.map.setVisible(True)
             missing = len(pixels) - len(self.points)
             self.notice.setText(f"{len(self.points)}/{len(pixels)} usable hops · {missing} blank (unmeasured, excluded, incomplete, or outside selected waveform). " + ("Validated surface I–t program mean; ambiguous programs remain blank." if self.statistic.currentText() == 'Surface I–t mean' else "Selected chronological segment and cycle; adjacent samples interpolated, never extrapolated. Average mode uses only available complete cycles." if cv else

@@ -23,12 +23,14 @@ def condition_dataset(dataset, condition=None):
     entries = (dataset.metadata.get('scan_grid') or {}).get('pixels', [])
     selected = [p for p in entries if p.get('condition_id') == condition]
     ids = [p['scan_pixel'] for p in selected]
-    rows = NumericRows(dataset.columns, dataset.rows.matrix[np.isin(dataset.column('scan_pixel'), ids)])
+    indices = np.flatnonzero(np.isin(dataset.column('scan_pixel'), ids))
+    rows = NumericRows(dataset.columns, dataset.rows.matrix[indices])
     if not len(rows):
         raise AnalysisError("No recorded landings for this condition; select another condition.")
     recipe = recipes[condition]
     parameters = {**dataset.metadata['parameters'], **recipe}
     metadata = {**dataset.metadata, 'parameters': parameters,
+                'segment_starts': (np.flatnonzero(np.diff(indices) != 1) + 1).tolist(),
                 'analysis_condition': {'id': condition, 'name': recipe['name']},
                 'scan_grid': {**dataset.metadata.get('scan_grid', {}), 'pixels': selected}}
     return AnalysisDataset(dataset.path, dataset.columns, rows, metadata)
