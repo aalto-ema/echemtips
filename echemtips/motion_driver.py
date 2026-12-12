@@ -96,6 +96,7 @@ class MotionProfileDriver:
         baseline = statistics.median(values) if len(values) >= 8 else None
         noise = statistics.median(abs(v-baseline) for v in values)*1.4826 if baseline is not None else 0.
         self._profile_retraction = RetractionProfile(p, xyz[2], final.z_um, baseline, noise, point=point)
+        self._profile_baseline.clear()
         plan, contexts = plan[:-1], contexts[:-1]
         if not plan:
             plan, contexts = [PhysicalWaypoint(hold=True, hold_us=10000)], ['settling']
@@ -128,7 +129,7 @@ class MotionProfileDriver:
                 sensitivity = (self.settings.current1_v_per_na if p.feedback_channel == 'Current 1'
                                else self.settings.current2_v_per_na)
                 if not math.isfinite(current) or abs(current * sensitivity) >= 9.5:
-                    profile.monitor.invalid = True
+                    profile.monitor.reject("input saturated or invalid")
                 if math.isfinite(command_z) and command_z < profile.start - .01:
                     profile.observe(sample, command_z)
 

@@ -109,24 +109,29 @@ class DetachmentMonitor:
         self.attached = False
         self.quiet_since = None
         self.detected_z = None
-        self.invalid = baseline is None
+        self.invalid = baseline is None or not math.isfinite(baseline) or not math.isfinite(noise) or noise < 0
+        self.reason = "missing or invalid baseline" if self.invalid else ""
         self.last_time = None
+
+    def reject(self, reason):
+        """Revoke a provisional switch if evidence is lost during the buffer."""
+        if not self.invalid:
+            self.reason = reason
+        self.invalid = True
+        self.detected_z = None
 
     def observe(self, sample, z):
         """Require attached contrast, stable potential and persistent quiet current."""
-        if self.invalid or self.detected_z is not None:
+        if self.invalid:
             return
         t = sample.elapsed_s
         current = sample.current1_na if self.channel == 'Current 1' else sample.current2_na
         if not all(math.isfinite(v) for v in (t, z, current, sample.voltage1_v)):
-            self.invalid = True
-            return
-        if abs(sample.voltage1_v - self.potential) > .005:
-            self.invalid = True
-            return
+            return self.reject("invalid retraction sample")
+        if not math.isfinite(self.potential) or abs(sample.voltage1_v - self.potential) > .005:
+            return self.reject("potential changed during withdrawal")
         if self.last_time is not None and (t <= self.last_time or t - self.last_time > .1):
-            self.window.clear()
-            self.quiet_since = None
+            return self.reject("discontinuous retraction samples")
         self.last_time = t
         self.window.append((t, abs(current - self.baseline)))
         while self.window and t - self.window[0][0] > self.confirmation_s:
@@ -134,6 +139,10 @@ class DetachmentMonitor:
         if len(self.window) < 3:
             return
         residual = statistics.median(v for _, v in self.window)
+        if self.detected_z is not None:
+            if residual >= self.threshold:
+                self.reject("current recovered during buffer")
+            return
         if residual > 2 * self.threshold and t - self.window[0][0] >= self.confirmation_s * .8:
             self.attached = True
         if self.attached and residual < self.threshold:
@@ -163,16 +172,19 @@ class RetractionProfile:
 
     def observe(self, sample, z):
         """Feed causal detector evidence only during retraction."""
-        if self.params.retract_automatic:
+        if self.params.retract_automatic and not self.fast:
             self.monitor.observe(sample, z)
 
     def next_segment(self, z):
         """Return the next endpoint/rate, conservatively rounding the buffer outward."""
         p = self.params
+        if p.retract_automatic and not self.fast:
+            self.event.update(detected_z_um=self.monitor.detected_z, threshold_na=self.monitor.threshold,
+                              baseline_na=self.monitor.baseline, rejection=self.monitor.reason)
         remaining = self.direction * (self.target - z)
         if remaining <= 1e-6:
             if not self.fast:
-                self.event['reason'] = 'endpoint reached before switch' if not p.retract_automatic else 'no confirmed detachment/buffer before endpoint'
+                self.event['reason'] = 'endpoint reached before switch' if not p.retract_automatic else (self.monitor.reason or 'no confirmed detachment/buffer before endpoint')
             return None
         detected = self.monitor.detected_z
         distance = p.retract_switch_distance_um

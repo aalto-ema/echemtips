@@ -104,7 +104,14 @@ def detect_retraction(rows, surface_end_s, surface_z_um, config=RetractionConfig
         return reject('No sharp, sustained attached-to-baseline transition')
     # A later recovery of current makes the first apparent break ambiguous.
     index = int(candidates[0])
-    if np.mean(quiet[index+w:]) < .9:
+    # Select the actual edge inside the persistence bracket.
+    edges = np.flatnonzero(attached[:-1] & ~attached[1:]) + 1
+    nearby = edges[abs(edges-index) <= w//2]
+    if len(nearby):
+        index = int(nearby[np.argmin(abs(nearby-index))])
+    if np.max(np.diff(t[index-w:index+w+1])) > 3*np.median(np.diff(t)):
+        return reject("Missing samples around the candidate break")
+    if np.mean(quiet[index+w:]) < .9 or np.any(before[index+w:] >= .85):
         return reject('Current recovers after the candidate break; ambiguous detachment')
     if float(np.median(residual[:w])) <= 2*threshold:
         return reject('No sustained attached current at the start of retraction')

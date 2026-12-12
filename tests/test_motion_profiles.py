@@ -49,6 +49,20 @@ class MotionProfileTests(unittest.TestCase):
         d.observe(Sample(0,0,0,20,.2,0,.1,0,0),20)
         self.assertTrue(d.invalid)
 
+    def test_provisional_detachment_is_revoked(self):
+        for fault in ("recovery","gap","voltage","saturation"):
+            d=DetachmentMonitor(0,.0001,.1,"Current 2")
+            for n in range(40):
+                d.observe(Sample(n*.01,0,0,20,.1,0,0,-.05 if n<20 else 0),20-n*.01)
+            self.assertIsNotNone(d.detected_z)
+            if fault=="saturation": d.reject("overload")
+            for n in range(40,50):
+                d.observe(Sample(n*.01+(.2 if fault=="gap" else 0),0,0,20,
+                    .2 if fault=="voltage" else .1,0,0,.05 if fault=="recovery" else 0),20-n*.01)
+            self.assertTrue(d.invalid)
+            self.assertIsNone(d.detected_z)
+            self.assertTrue(d.reason)
+
     def test_real_simulated_scan_profiles_and_repeated_hops(self):
         for cls,model in ((ScanHoppingCVExperiment,ScanHoppingCVParameters),(ScanHoppingITExperiment,ScanHoppingITParameters)):
             for auto in (False,True):

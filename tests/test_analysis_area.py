@@ -41,6 +41,15 @@ class AreaTests(unittest.TestCase):
             result=detect_retraction(NumericRows(rows.columns,m),.8,50)
             self.assertEqual(result['status'],'unavailable',result)
 
+    def test_gap_or_short_reattachment(self):
+        rows=fixture()
+        for gap in (True,False):
+            m=rows.matrix.copy()
+            if gap: m[400:,0]+=.4
+            else: m[520:540,3]=.03
+            result=detect_retraction(NumericRows(rows.columns,m),.8,50)
+            self.assertEqual(result["status"],"unavailable",result)
+
     def test_spike_and_recrossing(self):
         rows=fixture()
         m=rows.matrix.copy(); m[:,3]=0; m[250:252,3]=1
