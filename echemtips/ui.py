@@ -1111,6 +1111,9 @@ class ManagedExperimentPage(BasePage):
             if self.app._sample is None:
                 raise BackendError("No current position sample is available yet.")
             self.experiment.accept_approach(self.app._sample)
+            if hasattr(self.experiment.params,"motion_events"):
+                self.experiment.params.motion_events.append(dict(kind="operator_contact",
+                    point=getattr(self.experiment,"point_index",-1),z_um=self.app._sample.z_um))
             self.accept_approach_button.setEnabled(False)
             self.detail_label.setText("Operator accepted the current Z as contact; continuing.")
             self.app.toast("Current Z accepted as contact", "warning")

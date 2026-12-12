@@ -398,7 +398,9 @@ class MapPanel(QtWidgets.QWidget):
                 if self.flatten.isChecked(): self.map.quantity += ' · tilt removed'
             self.map.colormap_name = self.palette.currentText()
             adaptive = (self.dataset.metadata.get("scan_grid") or {}).get("path") == "adaptive"
-            self.map.set_data(values, len(ys), len(xs), x_values=xs, y_values=ys, view_mode="circular" if adaptive else "square")
+            self.map.set_data(values, len(ys), len(xs), x_values=xs, y_values=ys, view_mode="circular" if adaptive else "square", footprint_diameter_um=max(1.,min(np.ptp(xs),np.ptp(ys))/25) if adaptive else 1.)
+            if adaptive:
+                self.map.summary.setText(f"{len(self.points)} measured sites · symbols indicate positions only")
             self.map.setVisible(True)
             missing = len(pixels) - len(self.points)
             self.notice.setText(f"{len(self.points)}/{len(pixels)} usable hops · {missing} blank (unmeasured, excluded, incomplete, or outside selected waveform). " + ("Validated surface I–t program mean; ambiguous programs remain blank." if self.statistic.currentText() == 'Surface I–t mean' else "Selected chronological segment and cycle; adjacent samples interpolated, never extrapolated. Average mode uses only available complete cycles." if cv else

@@ -650,6 +650,7 @@ class Heatmap(QtWidgets.QWidget):
         return super().eventFilter(watched, event)
 
     def _show_hover_value(self, scene_position: QtCore.QPointF) -> None:
+        if "factor_levels" in getattr(self,"export_context",{}): return
         if not self.plot_item.sceneBoundingRect().contains(scene_position):
             return
         point = self.plot_item.getViewBox().mapSceneToView(scene_position)

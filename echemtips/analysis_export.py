@@ -75,7 +75,7 @@ def export_plot_csv(plot):
         data = snapshot(plot); dataset = _dataset(plot)
         if dataset is None: raise ValueError('Open a recording before exporting plot data.')
         recipe = dict(scope='Displayed series, full resolution; includes any original-data overlays',
-                      x_label=data.xlabel, y_label=data.ylabel)
+                      x_label=data.xlabel, y_label=data.ylabel, selection=data.context)
         export_result(plot, dataset, plot_rows(data), ('series_id', 'series', 'sample', 'x', 'y'), recipe, '_plot')
     except ValueError as exc: Q.QMessageBox.warning(plot, 'Plot export', str(exc))
 
@@ -106,7 +106,10 @@ def render_figure(data, options):
         ax = figure.add_subplot(projection='3d' if three_d else None)
         if data.series:
             for name, x, y, colour in data.series:
-                ax.plot(np.asarray(x)*sx, np.asarray(y)*sy, color=colour, lw=options['line_width'], label=name)
+                if data.context.get("view")=="Replicates":
+                    ax.scatter(np.asarray(x)*sx,np.asarray(y)*sy,color=colour,label=name)
+                else:
+                    ax.plot(np.asarray(x)*sx, np.asarray(y)*sy, color=colour, lw=options['line_width'], label=name)
             if options['legend']: ax.legend(frameon=False, fontsize=options['font_size']*.85)
             ax.spines[['top', 'right']].set_visible(False)
         else:
@@ -149,7 +152,14 @@ def render_figure(data, options):
             else:
                 artist = ax.pcolormesh(_edges(data.xs,data.spacing[0])*sx, _edges(data.ys,data.spacing[1])*sy, np.ma.masked_invalid(matrix), shading='flat', **kw)
             if not three_d:
-                ax.set_aspect(sx/sy, adjustable='box')
+                if data.context.get("trajectory"):
+                    path=np.array(data.context["trajectory"])
+                    ax.plot(path[:,0]*sx,path[:,1]*sy,color="#546b89",linewidth=.7)
+                if "factor_levels" in data.context:
+                    xlabels,ylabels=data.context["factor_levels"]
+                    ax.set_xticks(range(len(xlabels)),labels=xlabels)
+                    ax.set_yticks(range(len(ylabels)),labels=ylabels)
+                else: ax.set_aspect(sx/sy, adjustable="box")
                 figure.colorbar(artist, ax=ax, fraction=.055, pad=.04, label=options['quantity'])
         ax.set(xlabel=options['xlabel'], ylabel=options['ylabel'], title=options['title'])
         ax.tick_params(direction='out', width=.7)

@@ -209,6 +209,9 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         self.tabs.addTab(self.area_panel, 'Area / detachment')
         self._build_table_tab()
         self._build_metadata_tab()
+        from .science_ui import SciencePanel
+        self.science=SciencePanel(self)
+        self.tabs.addTab(self.science,"Quantify")
         from .analysis_link import LinkedTraces, save_report
         self.linked = LinkedTraces(self)
         self.map_panel.layout().addWidget(self.linked)
@@ -441,6 +444,7 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         self.reference_config = dict(task.reference_config)
         self.area_config = dict(task.area_config)
         self._applied_area_config = dict(task.area_config)
+        self.raw_condition=task.area_source
         self.area_panel.set_dataset(task.area_source, task.area_results, task.area_config)
         self.original_cycles = getattr(task, "original_cycles", [])
         self.model_cycles = getattr(task, 'model_cycles', self.original_cycles)
@@ -462,6 +466,7 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         if task.reprocessing:
             self.explorer.reference = None
         self._refresh_all()
+        self.science.attach(self,not task.reprocessing)
         for control, text in zip(controls, previous):
             control.setCurrentText(text)
         if task.reprocessing:
@@ -519,6 +524,8 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         if hasattr(self, "workspace"): self.workspace.close()
         self._load_token += 1
         self.loading = False
+        self.science.playing=False
+        self.science.token+=1
         self.movie_panel.shutdown()
         super().closeEvent(event)
 
