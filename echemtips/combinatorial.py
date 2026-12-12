@@ -62,6 +62,8 @@ def validate_recipes(params, settings):
         for key in program_fields(params):
             setattr(candidate, key, recipe[key])
         if hasattr(candidate, "cv_start_v"):
+            # A common map selector can legitimately be absent in some recipes.
+            candidate.map_cycle, candidate.map_segment = 1, 0
             values = [candidate.cv_start_v, candidate.cv_vertex1_v]
             if candidate.waveform == "CV": values.append(candidate.cv_vertex2_v)
             if all(isinstance(v, (int, float)) for v in values):
@@ -70,6 +72,11 @@ def validate_recipes(params, settings):
             errors.extend(f"Recipe {index + 1}: {error}" for error in candidate.validate(settings))
         except (TypeError, ValueError, OverflowError):
             errors.append(f"Recipe {index + 1}: invalid numeric values.")
+    if hasattr(params,"map_cycle") and not any(
+            isinstance(r,dict) and type(r.get("cycles")) is int and 1<=params.map_cycle<=r["cycles"]
+            and params.map_segment in ((0,) if r.get("waveform")=="LSV" else (0,1,2))
+            for r in params.recipes):
+        errors.append("No recipe has the selected map cycle and segment.")
     assignment = params.recipe_assignment
     if len(assignment) != params.point_count or any(type(i) is not int or not 0 <= i < len(params.recipes) for i in assignment):
         errors.append("Assign exactly one valid recipe to each physical grid position.")

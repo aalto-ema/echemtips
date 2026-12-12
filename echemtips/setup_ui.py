@@ -96,7 +96,12 @@ class SetupPanel(QtCore.QObject):
                    and "optional" not in f.caption_text.lower()):
                 self.preview.clear()
                 return
-            p = self.page.parameters()
+            fields = self.scroll.findChildren(Field)
+            try:
+                for f in fields: f._previewing=True
+                p = self.page.parameters()
+            finally:
+                for f in fields: f._previewing=False
             if hasattr(p,"point_count") and p.point_count>100000: raise ValueError("Check grid size")
             if hasattr(p,"region_confirmed"): p.region_confirmed = True  # preview copy only
             errors = p.validate(self.page.app.settings)

@@ -223,18 +223,10 @@ def create_adaptive_page(app, *, it=False):
         def start(self):
             """Parse settings and begin recording before authorizing any movement."""
             try:
-                values = {key:field.float() for key,field in self.fields.items()}
-                values['max_landings'] = self.fields['max_landings'].integer()
-                for key in ('cycles','objective_cycle'): values[key]=self.fields[key].integer()
-                values['feedback_threshold_na'] /= 1000
-                if it: values['feedback_threshold']=values.pop('feedback_threshold_na')
-                else: values.update(waveform=self.waveform.get(),objective_segment=self.segment.currentIndex())
-                values.update(survey=self.survey.get(),strategy=self.strategy.get(),feedback_channel=self.feedback.get(),
-                              objective_channel=self.objective_channel.get(),approve_each=self.approval.get(),region_confirmed=self.confirm.get())
                 params = self.parameters()
-                if not self._begin(params): return
                 errors = params.validate(self.app.settings)
                 if errors: raise ValueError('\n'.join(errors))
+                if not self._begin(params): return
                 for plot in (self.lsv,self.z_trace,self.i_trace,self.e_trace): plot.clear()
                 self._lsv_count = 0; self._last_pixel=-1; self._map_key=None
             except (ValueError,RuntimeError,OSError) as exc: self.app.show_error(str(exc))

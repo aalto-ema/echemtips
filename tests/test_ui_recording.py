@@ -95,7 +95,7 @@ class AcquisitionOrderingTests(unittest.TestCase):
 
     def test_emergency_stop_is_sent_before_a_snapshot_processing_failure(self):
         calls: list[str] = []
-        worker = SimpleNamespace(pause_and_snapshot=lambda: AcquisitionDrain([], None, 0))
+        worker = SimpleNamespace(pause_and_snapshot=lambda: calls.append("snapshot") or AcquisitionDrain([], None, 0))
         app = SimpleNamespace(
             _acquisition=worker,
             backend=SimpleNamespace(
@@ -108,7 +108,7 @@ class AcquisitionOrderingTests(unittest.TestCase):
 
         EChemTipsApp.emergency_stop(app)
 
-        self.assertEqual(calls, ["emergency-stop", "disk full"])
+        self.assertEqual(calls, ["emergency-stop", "snapshot", "disk full"])
 
     def test_acquisition_error_finishes_recording_even_if_stop_fails(self):
         with TemporaryDirectory() as folder:

@@ -492,10 +492,11 @@ class ScanHoppingCVExperiment:
         if self._map_point != point:
             self._map_point = point
             self._map_program = self.params.for_point(point)
+            self._map_legs = sweeps(self._map_program)
             self._map_step = 0
             self._map_previous = None
         p = self._map_program
-        legs = sweeps(p)
+        legs = self._map_legs
         leg = self._map_step % 3
         start, end = legs[leg]
         voltage, current = sample.voltage1_v, sample.current1_na

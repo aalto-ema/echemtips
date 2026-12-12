@@ -802,7 +802,7 @@ class ScanHoppingCVParameters(BoundedScanRetraction, ConditioningParameters, Mot
             channel = int(self.feedback_channel[-1])
             if abs(self.feedback_threshold_na * getattr(settings, f"current{channel}_v_per_na")) > 10:
                 errors.append("Feedback threshold exceeds the selected current input's +/-10 V ADC range.")
-        if self.map_segment not in (0,1,2) or self.map_cycle < 1:
+        if self.map_segment not in (0,1,2) or not 1 <= self.map_cycle <= self.cycles or (self.waveform=="LSV" and self.map_segment):
             errors.append("Choose a valid map cycle and segment.")
         voltages = (self.approach_voltage_v, self.cv_start_v, self.cv_vertex1_v, self.cv_vertex2_v, self.map_potential_v)
         if any(not math.isfinite(value) or not -10 <= value <= 10 for value in voltages):

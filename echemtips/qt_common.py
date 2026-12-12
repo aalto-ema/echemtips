@@ -230,14 +230,15 @@ class Field(QtWidgets.QFrame):
             return value
         except ValueError:
             self.entry.setStyleSheet('border: 2px solid #bb3850;')
-            self.entry.setFocus()
+            if not getattr(self,"_previewing",False): self.entry.setFocus()
             raise ValueError(f'{self.caption_text}: enter a finite number ({self.unit_label.text()}).') from None
 
     def integer(self) -> int:
         """Parse the current text as an integer."""
         try: return int(self.entry.text().strip())
         except ValueError:
-            self.entry.setStyleSheet('border: 2px solid #bb3850;'); self.entry.setFocus()
+            self.entry.setStyleSheet('border: 2px solid #bb3850;')
+            if not getattr(self,'_previewing',False): self.entry.setFocus()
             raise ValueError(f'{self.caption_text}: enter a whole number.') from None
 
     def optional_float(self) -> float | None:

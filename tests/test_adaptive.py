@@ -138,11 +138,17 @@ class AdaptiveTests(unittest.TestCase):
             self.assertTrue(all(np.linalg.norm(np.array(result['xy'])-a['xy'])>=p.minimum_spacing_um for a in attempts))
             self.assertTrue(np.isfinite(result['mean_na']).all())
 
+    def test_five_seed_model(self):
+        self._simulate_budget(5)
+
     def test_complete_simulated_run_and_audit(self):
+        self._simulate_budget(7)
+
+    def _simulate_budget(self, budget):
         settings = AppSettings()
         backend = SimulationBackend(settings); backend.connect()
         experiment = AdaptiveExperiment(backend,settings)
-        params = AdaptiveParameters(region_confirmed=True,approve_each=False,max_landings=7,
+        params = AdaptiveParameters(region_confirmed=True,approve_each=False,max_landings=budget,
                                     approach_rate_um_s=60,xy_speed_um_s=100,settling_time_s=0,
                                     cv_scan_rate_v_s=.5,objective_window_v=.04,tilt_enabled=True)
         with tempfile.TemporaryDirectory() as folder:
@@ -163,17 +169,18 @@ class AdaptiveTests(unittest.TestCase):
                 if experiment.phase == 'model': time.sleep(.002)
                 if not experiment.active: break
             self.assertEqual(experiment.state,ExperimentState.COMPLETE,experiment.detail)
-            self.assertEqual(len(experiment.params.attempts),7,experiment.detail)
+            self.assertEqual(experiment.model["count"],budget)
+            self.assertEqual(len(experiment.params.attempts),budget,experiment.detail)
             self.assertTrue(all(a['valid'] for a in experiment.params.attempts))
             self.assertAlmostEqual(backend.commanded_position()['Z'],params.start_z_um,delta=.08)
             csv_path=recorder.finish(settings,experiment.params)
             experiment.finish_report(csv_path,'complete')
             self.assertTrue(csv_path.with_suffix('.report.md').exists())
-            self.assertIn('tilt_approved',csv_path.with_suffix('.decisions.jsonl').read_text())
+            if budget>5: self.assertIn('tilt_approved',csv_path.with_suffix('.decisions.jsonl').read_text())
             from echemtips.analysis_core import AnalysisDataset,extract_cv_cycles
             dataset=AnalysisDataset.load(csv_path)
-            self.assertEqual(len(dataset.metadata['scan_grid']['pixels']),7)
-            self.assertEqual(len(extract_cv_cycles(dataset)),7)
+            self.assertEqual(len(dataset.metadata['scan_grid']['pixels']),budget)
+            self.assertEqual(len(extract_cv_cycles(dataset)),budget)
             self.assertIn('scan_pixel',DataRecorder._fields_for_parameters(params))
         experiment.close()
 

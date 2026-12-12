@@ -21,7 +21,7 @@ def form_values(page):
     if hasattr(page,'motion_profile'): result['motion_profile'] = dict(page.motion_profile.values)
     if getattr(page, 'combinatorial', False):
         result['recipe_plan'] = deepcopy(page._recipe_plan)
-        result['recipe_options'] = getattr(page, '_recipe_options', None)
+        result['recipe_options'] = getattr(page, '_recipe_options', ('Interleaved',1,0))
     return result
 
 
@@ -132,7 +132,17 @@ class LayoutWorkspace(QtCore.QObject):
                 split.setSizes([int(x) for x in sizes] if sizes else [400, 650])
             if hasattr(page, 'parameters'):
                 menu_button = Q.QToolButton(); menu_button.setText('Preset…'); menu = Q.QMenu(menu_button)
-                menu.addAction('Save / duplicate preset…', lambda checked=False, p=page: preset(p, True))
+                def _reuse(checked=False, p=page):
+                    saved = getattr(p,"_last_form",None)
+                    if app.any_experiment_active or not saved:
+                        return app.toast("Run this experiment once before restoring its setup.", "warning")
+                    if saved[0] != app.settings.polarity_convention:
+                        return app.show_error("The previous run used a different polarity convention.")
+                    restore_form(p,deepcopy(saved[1]))
+                    if hasattr(p,"setup_ui"): p.setup_ui.remember()
+                    app.toast("Last setup restored. Review the parameters before starting.")
+                menu.addAction("Restore last run settings",_reuse)
+                menu.addAction('Save preset…', lambda checked=False, p=page: preset(p, True))
                 menu.addAction('Load preset…', lambda checked=False, p=page: preset(p, False))
                 if hasattr(page, 'x_points'):
                     from .scan_geometry_ui import edit_geometry

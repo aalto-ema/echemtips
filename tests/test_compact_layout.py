@@ -29,6 +29,25 @@ class CompactLayoutTests(unittest.TestCase):
         for _ in range(8):
             self.app.processEvents()
 
+    def test_all_managed_forms_round_trip(self):
+        import json
+        from echemtips.navigation import MANAGED
+        from echemtips.workspace_layout import form_values,restore_form
+        for entry in MANAGED.values():
+            with self.subTest(entry.name):
+                page=self.window.pages[entry.name]
+                if hasattr(page,"confirm"):
+                    page.fields["max_landings"].entry.setText("45")
+                    page.confirm.setChecked(True)
+                saved=json.loads(json.dumps(form_values(page)))
+                if hasattr(page,"confirm"):
+                    page.fields["max_landings"].entry.setText("30")
+                restore_form(page,saved)
+                self.assertEqual(json.loads(json.dumps(form_values(page))),saved)
+                if hasattr(page,"confirm"):
+                    self.assertFalse(page.confirm.isChecked())
+                    self.assertEqual(page.parameters().max_landings,45)
+
     def test_laptop_has_room_for_a_complete_plot_card(self):
         w = self.window
         w.resize(1280, 720)

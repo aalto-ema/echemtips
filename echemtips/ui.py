@@ -178,6 +178,9 @@ def _waveform_controls(page) -> QtWidgets.QWidget:
         page.vertex1.findChildren(QtWidgets.QLabel)[0].setText("End potential" if lsv else "Vertex 1")
         page.vertex2.setVisible(not lsv)
         page.cycles.setVisible(not lsv)
+        if hasattr(page,"map_cycle") and not getattr(page,"combinatorial",False):
+            page.map_cycle.setVisible(not lsv)
+            page.map_leg.setVisible(not lsv)
         series = getattr(page, "rate_series", False)
         page.reset_settling.setVisible(lsv and series)
         note.setText(("One sweep per rate. Jump back to Start between rates; reset/settling are excluded from sweeps. " if series else "One sweep per landing. ") + "End potential is held during any final retract. No reverse sweep." if lsv else "")
@@ -1087,6 +1090,11 @@ class ManagedExperimentPage(BasePage):
             raise
         self.start_button.setEnabled(False)
         self.stop_button.setEnabled(True)
+        from .workspace_layout import form_values
+        try:
+            self._last_form = (self.app.settings.polarity_convention,form_values(self))
+        except (ValueError,TypeError,AttributeError):
+            self._last_form = None
         self._run_start = time.monotonic()
         self.state_label.setText("Starting")
         self.detail_label.setText("Preparing the FPGA/simulation sequence.")
@@ -1148,7 +1156,22 @@ class ManagedExperimentPage(BasePage):
             estimate = f"Elapsed {_format_duration(elapsed)}"
             if total and 0 < completed < total:
                 estimate += f" · ≈ {_format_duration(elapsed*(total-completed)/completed)} left"
-            self.progress.setToolTip(estimate)
+            details = [estimate]
+            if hasattr(params,"attempts"):
+                good = sum(bool(a.get("valid")) for a in params.attempts)
+                details.append(f"{good} valid of {len(params.attempts)} attempts")
+            if hasattr(self.experiment,"contact_z") and isinstance(self.experiment.contact_z,dict):
+                details.append(f"{len(self.experiment.contact_z)} contacts")
+            sample = getattr(self.app,"_sample",None)
+            if sample:
+                details.append(f"Measured XYZ (µm)  {sample.x_um:g}, {sample.y_um:g}, {sample.z_um:g}")
+            events = getattr(params,"motion_events",[])
+            if events:
+                event = events[-1]
+                details.append(str(event.get("reason",event.get("kind",""))))
+                if event.get("detected_z_um") is not None:
+                    details.append(f"Detected break Z {event['detected_z_um']:.3f} µm")
+            self.progress.setToolTip("\n".join(details))
             if total:
                 self.detail_label.setText(self.detail_label.text().split(" · Elapsed ")[0]+" · "+estimate)
         if self.accept_approach_button is not None:
@@ -1707,7 +1730,7 @@ class ScanHoppingCVPage(ManagedExperimentPage):
             approach_voltage_v=self.approach_v.float(), feedback_channel=self.feedback_channel.get(), feedback_threshold_na=self.threshold.float() / PA_PER_NA,
             greater_than=True, feedback_mode="magnitude", settling_time_s=self.settling_time.float(),
             cv_start_v=self.cv_start.float(), cv_vertex1_v=self.vertex1.float(), cv_vertex2_v=self.vertex2.float(),
-            cv_scan_rate_v_s=self.scan_rate.float(), cycles=1 if self.waveform.get() == "LSV" else self.cycles.integer(), waveform=self.waveform.get(), map_potential_v=self.map_v.float(), map_cycle=self.map_cycle.integer(), map_segment=self.map_leg.currentIndex(), serpentine=self.scan_pattern.get() == "Serpentine", raster_line_retract_um=self.line_retract.float(), retract_distance_um=self.retract_distance.float(), footprint_diameter_um=self.app.settings.map_footprint_diameter_um,
+            cv_scan_rate_v_s=self.scan_rate.float(), cycles=1 if self.waveform.get() == "LSV" else self.cycles.integer(), waveform=self.waveform.get(), map_potential_v=self.map_v.float(), map_cycle=1 if self.waveform.get()=="LSV" and not getattr(self,"combinatorial",False) else self.map_cycle.integer(), map_segment=0 if self.waveform.get()=="LSV" and not getattr(self,"combinatorial",False) else self.map_leg.currentIndex(), serpentine=self.scan_pattern.get() == "Serpentine", raster_line_retract_um=self.line_retract.float(), retract_distance_um=self.retract_distance.float(), footprint_diameter_um=self.app.settings.map_footprint_diameter_um,
             marker_enabled=self.marker_enabled.isChecked(),
             marker_x_um=float(self.marker_x.entry.text()) if self.marker_x.entry.text().strip() else None,
             marker_y_um=float(self.marker_y.entry.text()) if self.marker_y.entry.text().strip() else None,
@@ -2699,10 +2722,10 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         experiments = EChemTipsApp._experiments_for(self)
         worker = self._acquisition
         if worker and hasattr(worker, "request_pause"):
-            worker.request_pause()
+            attempt(worker.request_pause)
         for experiment in experiments.values():
             if hasattr(experiment, "request_abort"):
-                experiment.request_abort()
+                attempt(experiment.request_abort)
         if self.backend.connected:
             attempt(self.backend.emergency_stop)
         uncertain = bool(errors)
@@ -2821,15 +2844,23 @@ class EChemTipsApp(QtWidgets.QMainWindow):
                     status = status_fn(); self.execution_label.setText(f"{status.owner or 'host'} · {status.state.value} · {status.executed_waypoints}/{status.total_waypoints}")
             except (BackendError, OSError, ValueError, RuntimeError) as exc:
                 worker = getattr(self, "_acquisition", None)
-                if worker is not None: worker.stop(); self._acquisition = None
-                try: self.backend.stop_motion()
-                except (BackendError, OSError, ValueError): pass
-                try:
-                    if self.recorder.active: self.finish_recording(self.active_parameters, status="error")
-                except (BackendError, OSError, ValueError): pass
+                failures = [str(exc)]
+                def _cleanup(action):
+                    try: action()
+                    except Exception as error: failures.append(str(error))
+                if worker and hasattr(worker,"request_pause"):
+                    _cleanup(worker.request_pause)
+                _cleanup(self.backend.stop_motion)
                 for experiment in EChemTipsApp._experiments_for(self).values():
                     if experiment.active: experiment.state = ExperimentState.ABORTED
-                self.backend.disconnect(); self._set_connection_ui(False); self.show_error(str(exc))
+                if worker is not None:
+                    _cleanup(worker.stop)
+                    self._acquisition = None
+                _cleanup(self.backend.disconnect)
+                _cleanup(lambda: self._set_connection_ui(False))
+                if self.recorder.active:
+                    _cleanup(lambda: self.finish_recording(self.active_parameters, status="error"))
+                self.show_error("\n".join(dict.fromkeys(failures)))
         # Compatibility for the existing headless ordering tests.
         if isinstance(self, EChemTipsApp): self._update_active_navigation()
         if not isinstance(self, EChemTipsApp) and hasattr(self, "after"): self.after(80, self._poll)
