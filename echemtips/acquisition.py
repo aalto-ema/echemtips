@@ -114,6 +114,11 @@ class AcquisitionWorker:
             peak = self._peak_pending_samples
         return AcquisitionDrain(samples, error, peak)
 
+    def request_pause(self):
+        """Prevent another poll without waiting for the current I/O call."""
+        self._pause.set()
+        self._wake.set()
+
     def pause_and_snapshot(self, timeout_s: float = 2.0) -> AcquisitionDrain:
         """Pause the worker and take one final FIFO snapshot at a known barrier."""
         if self.running:

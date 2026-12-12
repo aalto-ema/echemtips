@@ -1079,6 +1079,8 @@ class ManagedExperimentPage(BasePage):
             configure = getattr(self.experiment, "configure_recording", None)
             if configure is not None: configure(self.app.recorder.output_path)
             self.experiment.start(parameters)
+            if hasattr(self.experiment.params, "attempts"):
+                self.app.recorder.bind_attempts(self.experiment.params)
         except Exception:
             self.app.recorder.discard()
             raise
@@ -2622,26 +2624,19 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         if inhibit is not None: inhibit()
         worker = self._acquisition
         try:
-            before = AcquisitionDrain([], None, 0)
-            if worker is not None:
-                before = worker.pause_and_snapshot()
-            # Stopping the physical program takes priority over plotting and
-            # recording the snapshot: either operation may fail independently.
             hardware = self.backend.hardware_approach_cv_required
-            if hardware and hasattr(self, "operator_workspace"): self.operator_workspace.recovery_required = True
+            if hardware and hasattr(self, "operator_workspace"):
+                self.operator_workspace.recovery_required = True
+            if worker and hasattr(worker, "request_pause"):
+                worker.request_pause()
             self.backend.stop_motion()
-            self._consume_acquired(before.samples, finalize=False)
-            if before.error is not None: raise BackendError(f"Acquisition failed before cancellation: {before.error}") from before.error
-            if not hardware: experiment.state = ExperimentState.ABORTED; experiment.detail = "Experiment stopped by operator"
-            if worker is not None:
-                after = worker.pause_and_snapshot(); self._consume_acquired(after.samples, finalize=False)
-                if after.error is not None: raise BackendError(f"Final acquisition drain failed: {after.error}") from after.error
-            if experiment.active:
-                experiment.state = ExperimentState.ABORTED
-                experiment.detail = (
-                    "Experiment stopped safely; reinitialize and reconnect the FPGA before another command"
-                    if hardware else "Experiment stopped by operator"
-                )
+            experiment.state = ExperimentState.ABORTED
+            experiment.detail = "Stopped by operator" + (" · reconnect the FPGA" if hardware else "")
+            if worker:
+                after = worker.pause_and_snapshot()
+                self._consume_acquired(after.samples, finalize=False)
+                if after.error:
+                    raise BackendError(f"Final acquisition drain failed: {after.error}") from after.error
             self.finish_recording(experiment.params, status="aborted")
             message = (
                 "Stop acknowledged; partial recording saved. Reinitialize and reconnect the FPGA before another command"
@@ -2657,27 +2652,47 @@ class EChemTipsApp(QtWidgets.QMainWindow):
             self._sync_action_states()
 
     def emergency_stop(self) -> None:
-        """Assert strongest backend stop before data/UI work, then disconnect."""
-        for experiment in EChemTipsApp._experiments_for(self).values():
-            inhibit = getattr(experiment, "request_abort", None)
-            if inhibit is not None: inhibit()
+        """Prioritize the hardware interlock. Cleanup steps fail independently."""
+        errors = []
+
+        def attempt(action):
+            try:
+                return action()
+            except Exception as exc:
+                errors.append(str(exc))
+
+        experiments = EChemTipsApp._experiments_for(self)
         worker = self._acquisition
-        before = AcquisitionDrain([], None, 0)
-        try:
-            if worker is not None:
-                before = worker.pause_and_snapshot()
-            # Assert the emergency controls before touching data or widgets.
-            # A disk or rendering error must never suppress the stop request.
-            if self.backend.connected: self.backend.emergency_stop()
-            self._consume_acquired(before.samples, finalize=False)
-            after = worker.pause_and_snapshot() if worker is not None else AcquisitionDrain([], None, 0); self._consume_acquired(after.samples, finalize=False)
-            if before.error or after.error: raise BackendError(f"Emergency-stop acquisition drain failed: {before.error or after.error}")
-            for experiment in self.experiments.values():
-                if experiment.active: experiment.state = ExperimentState.ABORTED
-            self.finish_recording(self.active_parameters, status="aborted"); self._stop_acquisition()
-            if self.backend.connected: self.backend.disconnect()
-            self._set_connection_ui(False); self.toast("Emergency stop sent", "danger")
-        except (BackendError, OSError, ValueError, RuntimeError) as exc: self.show_error(str(exc))
+        if worker and hasattr(worker, "request_pause"):
+            worker.request_pause()
+        for experiment in experiments.values():
+            if hasattr(experiment, "request_abort"):
+                experiment.request_abort()
+        if self.backend.connected:
+            attempt(self.backend.emergency_stop)
+        uncertain = bool(errors)
+        for experiment in experiments.values():
+            if experiment.active:
+                experiment.state = ExperimentState.ABORTED
+                experiment.detail = "Stop unverified" if uncertain else "Emergency stop"
+        if worker and not uncertain:
+            drain = attempt(worker.pause_and_snapshot)
+            if drain:
+                attempt(lambda: self._consume_acquired(drain.samples, finalize=False))
+                if drain.error:
+                    errors.append(str(drain.error))
+        if hasattr(self, "_stop_acquisition"):
+            attempt(self._stop_acquisition)
+        if self.backend.connected and hasattr(self.backend, "disconnect"):
+            attempt(self.backend.disconnect)
+        if hasattr(self, "_set_connection_ui"):
+            attempt(lambda: self._set_connection_ui(False))
+        if getattr(getattr(self, "recorder", None), "active", False):
+            attempt(lambda: self.finish_recording(self.active_parameters, status="error" if errors else "aborted"))
+        if errors:
+            self.show_error(("Emergency stop unverified. " if uncertain else "") + "\n".join(errors))
+        elif hasattr(self, "toast"):
+            self.toast("Emergency stop sent", "danger")
 
     def _consume_acquired(self, samples: list[Sample], *, finalize: bool = True) -> None:
         for name in ("Adaptive hopping + CV / LSV", "Adaptive hopping + I-t", "Scan hopping + CV", "Scan hopping + I-t", "Combinatorial scan + CV / LSV", "Combinatorial scan + I-t"):
@@ -2801,18 +2816,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         """Confirm active work, stop hardware, drain data, and close resources."""
         if self.any_experiment_active and QtWidgets.QMessageBox.question(self, "eChemTips", "An experiment is running. Stop it and close?") != QtWidgets.QMessageBox.StandardButton.Yes: event.ignore(); return
-        for experiment in self.experiments.values():
-            inhibit = getattr(experiment, "request_abort", None)
-            if inhibit is not None: inhibit()
-        try:
-            worker = self._acquisition
-            if worker is not None: before = worker.pause_and_snapshot(); self._consume_acquired(before.samples, finalize=False)
-            if self.backend.connected: self.backend.emergency_stop()
-            if worker is not None: after = worker.pause_and_snapshot(); self._consume_acquired(after.samples, finalize=False)
-            if self.recorder.active: self.finish_recording(self.active_parameters, status="aborted")
-        finally:
-            self._stop_acquisition()
-            if self.backend.connected: self.backend.disconnect()
+        self.emergency_stop()
         self.poll_timer.stop()
         if hasattr(self, 'desktop_status'): self.desktop_status.clear()
         if hasattr(self, "operator_workspace"): self.operator_workspace.timer.stop()

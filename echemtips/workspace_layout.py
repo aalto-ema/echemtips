@@ -9,7 +9,10 @@ from .qt_common import Field, Heatmap
 def form_values(page):
     """Serialize named form controls only, never runtime or instrument objects."""
     result = {}
+    if hasattr(page, "fields") and isinstance(page.fields, dict):
+        result["fields"] = {k: v.entry.text() for k,v in page.fields.items() if isinstance(v, Field)}
     for name, widget in vars(page).items():
+        if name == "confirm": continue
         if isinstance(widget, Field): result[name] = widget.entry.text()
         elif isinstance(widget, Q.QComboBox): result[name] = widget.currentText()
         elif isinstance(widget, Q.QCheckBox): result[name] = widget.isChecked()
@@ -26,7 +29,10 @@ def restore_form(page, values):
     """Restore known fields only; callers validate the complete configuration."""
     if hasattr(page,'conditioning'): page.conditioning.set_values(values.get('conditioning',{}))
     if hasattr(page,'motion_profile'): page.motion_profile.set_values(values.get('motion_profile',{}))
+    if hasattr(page, "confirm"):
+        page.confirm.setChecked(False)
     for name, value in values.items():
+        if name == "confirm": continue
         widget = getattr(page, name, None)
         if isinstance(widget, Field): widget.entry.setText(str(value))
         elif isinstance(widget, Q.QComboBox):
@@ -35,6 +41,8 @@ def restore_form(page, values):
         elif isinstance(widget, Q.QCheckBox):
             if not isinstance(value, bool): raise ValueError(f'Expected a checkbox value for {name}')
             widget.setChecked(value)
+    for key, text in values.get("fields", {}).items():
+        if key in page.fields: page.fields[key].entry.setText(str(text))
     if 'scan_rates' in values and hasattr(page, 'rate_editor'): page.rate_editor.set_rates(values['scan_rates'])
     if getattr(page, 'combinatorial', False):
         plan = values.get('recipe_plan')
@@ -67,8 +75,13 @@ def preset(page, save):
             if payload.get('kind') != 'echemtips-measurement-preset' or payload.get('schema') != 1: raise ValueError('Not a supported measurement preset.')
             if payload.get('experiment') != page.recording_name: raise ValueError('This preset belongs to a different experiment.')
             if payload.get('polarity') != page.app.settings.polarity_convention: raise ValueError('Preset polarity differs. Review and recreate it in the required convention; signs are not converted automatically.')
+            if hasattr(page, "confirm") and "fields" not in payload["controls"]:
+                raise ValueError("This legacy adaptive preset lacks numeric settings. Recreate it before use.")
             restore_form(page, payload['controls'])
-            errors = page.parameters().validate(page.app.settings)
+            candidate = page.parameters()
+            if hasattr(candidate, "region_confirmed"):
+                candidate.region_confirmed = True  # validate geometry only, never authorize motion
+            errors = candidate.validate(page.app.settings)
             if errors: raise ValueError('\n'.join(errors))
         page.app.toast('Preset saved' if save else 'Preset loaded and validated; no movement commanded', 'success')
     except (OSError, ValueError, TypeError, KeyError, IndexError) as exc:

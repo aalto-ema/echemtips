@@ -166,6 +166,10 @@ class DataRecorder:
             self.started_at = None
             raise
 
+    def bind_attempts(self, params):
+        """Follow the supervisor's live attempt list from the first checkpoint."""
+        self._parameters = params
+
     def append(self, sample: Sample) -> None:
         """Rebase sample time, retain a recent copy, and stream the full row."""
         if not self.active:
@@ -353,6 +357,8 @@ class DataRecorder:
         # checkpoint, not just the final sidecar after a successful run.
         if self._parameters is not None:
             self._metadata["parameters"] = self._json_value(self._parameters)
+        if hasattr(self._parameters, "attempts"):
+            self._metadata["scan_grid"] = self._scan_grid_metadata(self._parameters)
         if isinstance(self._parameters, (ScanHoppingCVParameters, ScanHoppingITParameters)) and "scan_grid" in self._metadata:
             self._metadata['scan_grid']['orientation_marker'] = self._scan_marker_metadata(
                 self._parameters, self._metadata.get('status', 'running'))
