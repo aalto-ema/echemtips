@@ -58,8 +58,7 @@ class LinkedTraces(Q.QWidget):
         self.enabled.toggled.connect(self._toggle)
         self.mode.currentIndexChanged.connect(self._draw)
         self._toggle(False)
-        for combo in (w.map_panel.cycle,w.map_panel.direction,w.map_panel.channel):
-            combo.currentIndexChanged.connect(self.reset)
+        w.map_panel.changed.connect(self.reset)
 
     def _toggle(self,on):
         for widget in self.extra+(self.detail,): widget.setVisible(on)
@@ -70,6 +69,7 @@ class LinkedTraces(Q.QWidget):
         """Clear dependent data when a different condition or channel is loaded."""
         self.ids.clear()
         self.note.clear()
+        self.note.setToolTip("")
         self.plot.set_message("Click a map cell")
 
     def select(self,pixel):
@@ -90,15 +90,19 @@ class LinkedTraces(Q.QWidget):
         channel=m.channel.currentData()
         if not channel or not channel.startswith("current"): channel="current1_na"
         if channel not in w.dataset.columns: return self.reset()
+        self.note.setToolTip("")
         mode=self.mode.currentIndex()
         groups=m.cv_groups if mode==0 and m.cv_groups else m.hop_groups
         curves=[]
+        cycle=m.cycle.currentData()
+        combine=mode==0 and bool(m.cv_groups) and cycle is None
+        by_pixel={}
         for g in groups:
             if g.pixel not in self.ids: continue
             rows=g.rows
             xkey="elapsed_s"
             if mode==0 and m.cv_groups:
-                if g.cycle!=(m.cycle.currentData() or 1): continue
+                if cycle is not None and g.cycle!=cycle: continue
                 try: rows=cv_leg(w.dataset,g,m.direction.currentIndex())
                 except AnalysisError: continue
                 xkey="voltage1_v"
@@ -119,7 +123,22 @@ class LinkedTraces(Q.QWidget):
             if len(rows)<2: continue
             x=rows.matrix[:,rows.columns.index(xkey)]
             if xkey=="elapsed_s": x=x-x[0]
-            curves.append((f"Hop {g.pixel+1}",x,rows.matrix[:,rows.columns.index(channel)],PLOT_COLORS[len(curves)%len(PLOT_COLORS)]))
+            y=rows.matrix[:,rows.columns.index(channel)]
+            if combine:
+                # Match the map's pointwise mean, weighting every site once in a region.
+                if g.pixel not in by_pixel:
+                    by_pixel[g.pixel]=(x,np.zeros(len(x)),np.zeros(len(x),dtype=int))
+                axis,total,count=by_pixel[g.pixel]
+                values=interpolate(x,y,axis)
+                valid=np.isfinite(values)
+                total[valid]+=values[valid]
+                count[valid]+=1
+            else:
+                curves.append((f"Hop {g.pixel+1}",x,y,PLOT_COLORS[len(curves)%len(PLOT_COLORS)]))
+        for pixel,(axis,total,count) in by_pixel.items():
+            if count.any():
+                values=np.divide(total,count,out=np.full_like(total,np.nan),where=count>0)
+                curves.append((f"Hop {pixel+1}",axis,values,PLOT_COLORS[len(curves)%len(PLOT_COLORS)]))
         if not curves:
             self.note.clear()
             return self.plot.set_message("No matching response")
@@ -127,8 +146,11 @@ class LinkedTraces(Q.QWidget):
         self.plot.x_label=signal_label(xkey)
         self.plot.y_label=signal_label(channel)
         self.plot.export_context=dict(selected_pixels=sorted(self.ids),average=average,mode=self.mode.currentText(),
-            cycle=m.cycle.currentData() or 1,leg=m.direction.currentText(),channel=channel,crop=m.crop_bounds)
-        self.note.setText(f"{len(curves)} responses · cycle {m.cycle.currentData() or 1} · up to 12 overlays" if mode==0 else "Whole intervals before/after the surface program can include holds and travel.")
+            cycle=cycle,leg=m.direction.currentText(),channel=channel,crop=m.crop_bounds)
+        program=m.cycle.currentText() if m.cv_groups else "Surface I–t"
+        self.note.setText(f"{len(curves)} responses · {program} · up to 12 overlays" if mode==0 else "Intervals can include holds and travel.")
+        if len(self.ids)==1:
+            self._describe(next(iter(self.ids)),program if mode==0 else self.mode.currentText())
         if average:
             grid=curves[0][1]
             if len(grid)>5000: grid=grid[np.linspace(0,len(grid)-1,5000).astype(int)]
@@ -145,5 +167,31 @@ class LinkedTraces(Q.QWidget):
                 return self.plot.set_message("Need two overlapping responses")
             sd=np.sqrt(np.maximum(0,variance/(n-1)))
             curves=[("Mean",grid,mean,"#008477"),("+SD",grid,mean+sd,"#687aa2"),("−SD",grid,mean-sd,"#687aa2")]
-            self.note.setText(f"{n} responses · common range · sample SD · cycle {m.cycle.currentData() or 1}")
+            self.note.setText(f"{n} responses · common range · sample SD · {program}")
         self.plot.set_data(curves[:12])
+
+    def _describe(self, pixel, program):
+        w=self.owner
+        m=w.map_panel
+        def _match(rows):
+            return next((row for row in rows if row["scan_pixel"]==pixel),{})
+        site=_match(w.dataset.metadata["scan_grid"]["pixels"])
+        if not site: return
+        parts=[f"Hop {pixel+1}",program,f"XY {site['x_um']:g}, {site['y_um']:g} µm"]
+        if site.get("condition_name"): parts.append(site["condition_name"])
+        from .analysis_topography import contact_points
+        if m._contact_cache is None:
+            z=_match(contact_points(w.dataset,[g for g in m.cv_groups if g.pixel==pixel],
+                                   [g for g in m.hop_groups if g.pixel==pixel]))
+        else:
+            z=_match(m._contact_cache)
+        if z: parts.append(f"Contact Z ≈ {z['value']:.3g} µm")
+        area=_match(w.area_panel.results)
+        if area.get("diameter_um") is not None:
+            parts.append(f"Estimated Ø {area['diameter_um']:.3g} µm")
+        review=w.science.quality_by_pixel.get(pixel)
+        if review: parts.append(review)
+        if pixel in w.science.excluded: parts.append("Excluded from metrics")
+        self.note.setText(" · ".join(parts))
+        self.note.setToolTip(json.dumps(site.get("measurement_program",site),indent=2,default=str))
+        self.plot.export_context.update(site=site,contact_z=z,review=review)

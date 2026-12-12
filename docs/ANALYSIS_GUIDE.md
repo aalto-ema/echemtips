@@ -216,8 +216,9 @@ Enable **Link traces** in Hop maps, then click a landing. Choose surface,
 approach, retraction or whole hop. Use **Overlay** to compare up to 12
 responses. For a regional mean and sample standard deviation, use **Crop XY**
 and **Average visible region**. The traces use their common range. Select
-a specific CV cycle and leg for comparisons. The linked view defaults to
-cycle 1 when the map combines cycles. Approach and retraction intervals can
+a specific CV cycle and leg for comparisons. When averaging complete cycles, each
+hop contributes one mean trace. Click a single site to inspect location,
+contact Z and any previously calculated footprint and quality diagnostics. Approach and retraction intervals can
 include travel and conditioning holds.
 
 Use **Export → Analysis report…** to save a JSON snapshot with the current

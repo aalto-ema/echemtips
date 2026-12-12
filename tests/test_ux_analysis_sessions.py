@@ -82,6 +82,32 @@ class AnalysisSessionTests(unittest.TestCase):
                 self.assertIsNone(plot.cell_at(36.39,24.59))
             finally: window.close()
 
+    def test_linked_cycle_mean_and_metadata(self):
+        from dataclasses import replace
+        from echemtips.analysis_core import NumericRows
+        with tempfile.TemporaryDirectory() as folder:
+            window = AnalysisWindow(write_scan(folder))
+            try:
+                self.wait(window)
+                panel = window.map_panel
+                link = window.linked
+                first = panel.cv_groups[0]
+                rows = first.rows
+                matrix = rows.matrix.copy()
+                matrix[:,rows.columns.index("current1_na")] += 4
+                panel.cv_groups = [first,replace(first,cycle=2,rows=NumericRows(rows.columns,matrix))]
+                panel.cycle.setCurrentIndex(panel.cycle.count()-1)
+                link.enabled.setChecked(True)
+                link.select(first.pixel)
+                self.assertEqual(len(link.plot.series),1)
+                _,x,y,_ = link.plot.series[0]
+                self.assertAlmostEqual(y[5],2*x[5]+first.pixel+2)
+                self.assertIn("Contact Z",link.note.text())
+                self.assertIsNone(link.plot.export_context["cycle"])
+                panel.refresh()
+                self.assertFalse(link.ids)
+            finally: window.close()
+
     def test_geometry_rounding(self):
         """Center/size entry preserves requested bounds and reports usable counts."""
         from echemtips.scan_geometry_ui import grid_geometry

@@ -101,6 +101,7 @@ class SciencePanel(Q.QWidget):
         self.token=0
         self.tasks={}
         self.excluded=set()
+        self.quality_by_pixel={}
         self.report={}
         self.replay_sd={}
         layout=Q.QVBoxLayout(self)
@@ -199,6 +200,7 @@ class SciencePanel(Q.QWidget):
         """Choose only applicable analyses when a recording finishes loading."""
         self.playing=False
         self.replay_sd={}
+        self.quality_by_pixel.clear()
         if changed: self.excluded.clear()
         ds=w.dataset
         p=ds.metadata.get("parameters") or {}
@@ -283,10 +285,12 @@ class SciencePanel(Q.QWidget):
         if not self.rows or self.stack.currentWidget()!=self.table or not self.table.selectionModel(): return
         for index in self.table.selectionModel().selectedRows():
             self.excluded.symmetric_difference_update([self.displayed[index.row()]["scan_pixel"]])
+        self.owner.linked.reset()
         self._invalidate()
 
     def _restore(self):
         self.excluded.clear()
+        self.owner.linked.reset()
         self._invalidate()
 
     def _play(self):
@@ -352,6 +356,9 @@ class SciencePanel(Q.QWidget):
         self.rows,self.extra=data
         mode=self.mode.currentText()
         self.report=dict(self.recipe,rows=self.rows)
+        if mode==QUALITY:
+            self.quality_by_pixel={r["scan_pixel"]:r["review"] for r in self.rows}
+            self.owner.linked.reset()
         self.stack.show()
         self.save.setEnabled(True)
         choices=["Results"]
