@@ -446,7 +446,9 @@ class DiagnosticWorkflowPage(BasePage):
     def save_report(self) -> None:
         """Save accumulated diagnostic results with the current settings."""
         try:
-            payload = {**self.report, "settings": asdict(self.app.settings)}
+            from .run_browser import annotations
+            payload = {**self.report, "settings": asdict(self.app.settings),
+                       "operator_metadata": annotations(self.app)}
             path = save_json_report(self.app.settings.save_directory, self.report_prefix, payload)
             self.app.toast(f"Saved {path.name}", "success")
         except OSError as exc:
@@ -2256,6 +2258,11 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         self.operator_workspace = OperatorWorkspace(self)
         from .workspace_layout import LayoutWorkspace
         self.layout_workspace = LayoutWorkspace(self)
+        self.session_menu = self.menuBar().addMenu("Session")
+        from .setup_transfer import install_queue
+        install_queue(self,self.session_menu)
+        from .run_browser import install_sessions
+        install_sessions(self)
         from .about import install_help_menu
         install_help_menu(self)
         self.poll_timer = QtCore.QTimer(self); self.poll_timer.setInterval(80); self.poll_timer.timeout.connect(self._poll); self.poll_timer.start()

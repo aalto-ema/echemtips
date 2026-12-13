@@ -148,6 +148,9 @@ class LayoutWorkspace(QtCore.QObject):
                 restore_form(p,deepcopy(saved[1]))
                 if hasattr(p,"setup_ui"): p.setup_ui.remember()
                 app.toast("Last setup restored. Review the parameters before starting.")
+            from .setup_transfer import transfer, enqueue
+            menu.addAction("Use this setup for…",lambda:transfer(page))
+            menu.addAction("Add to experiment queue",lambda:enqueue(page))
             menu.addAction("Restore last run settings",_reuse)
             if name != "CV":
                 def check_baseline(checked=False, p=page):

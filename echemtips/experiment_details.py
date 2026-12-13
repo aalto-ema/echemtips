@@ -4,6 +4,10 @@ from PySide6 import QtCore, QtWidgets as Q
 
 
 FIELDS = {
+    'session': 'Session',
+    'operator': 'Operator',
+    'sample': 'Sample',
+    'pipette_id': 'Pipette ID',
     'pipette_diameter_um': 'Pipette opening diameter (µm)',
     'electrolyte': 'Electrolyte',
     'electrodes': 'Electrodes',
@@ -98,7 +102,7 @@ class DetailsDialog(Q.QDialog):
             tabs.setCurrentWidget(review)
             tabs.setTabText(0, "Sample and pipette")
             review.setPlainText(summary + "\n\n" + " · ".join(str(values.get(k)) for k in
-                ("sample", "pipette_id", "electrolyte", "atmosphere") if values.get(k)))
+                ("session", "sample", "pipette_id", "electrolyte", "atmosphere") if values.get(k)))
             snapshot = Q.QPlainTextEdit(parameters)
             snapshot.setReadOnly(True)
             tabs.addTab(snapshot, "Parameters")

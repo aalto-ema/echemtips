@@ -57,6 +57,8 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         from .recent_recordings import RecentRecordings
         file_menu = self.menuBar().addMenu('File')
         file_menu.addAction('Open recording…', self.open_file).setShortcut(QtGui.QKeySequence.StandardKey.Open)
+        from .run_browser import Browser
+        file_menu.addAction("Recording browser…", lambda:Browser(self,self.data_folder).exec()).setShortcut("Ctrl+Shift+O")
         self.native_action=file_menu.addAction("Export full HDF5 recording as CSV + JSON…", self._export_native)
         self.native_action.setEnabled(False)
         self._native_job=None
