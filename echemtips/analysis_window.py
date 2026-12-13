@@ -57,6 +57,8 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         from .recent_recordings import RecentRecordings
         file_menu = self.menuBar().addMenu('File')
         file_menu.addAction('Open recording…', self.open_file).setShortcut(QtGui.QKeySequence.StandardKey.Open)
+        from .synthetic import example
+        file_menu.addAction("Create synthetic scan…",lambda:example(self))
         from .run_browser import Browser
         file_menu.addAction("Recording browser…", lambda:Browser(self,self.data_folder).exec()).setShortcut("Ctrl+Shift+O")
         self.native_action=file_menu.addAction("Export full HDF5 recording as CSV + JSON…", self._export_native)
@@ -226,7 +228,10 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         self.linked = LinkedTraces(self)
         self.map_panel.layout().addWidget(self.linked)
         self.map_panel.layout().addWidget(self.linked.split,1)
-        self.menuBar().addMenu("Export").addAction("Analysis report…",lambda:save_report(self))
+        export_menu=self.menuBar().addMenu("Export")
+        export_menu.addAction("Analysis report (JSON)…",lambda:save_report(self))
+        from .report_ui import Reports
+        self.reports=Reports(self,export_menu)
         self.tabs.currentChanged.connect(self._lazy_metadata)
         self.map_panel.changed.connect(self._history)
         self.statusBar().showMessage("Open a recording. Source files are never edited by analysis.")

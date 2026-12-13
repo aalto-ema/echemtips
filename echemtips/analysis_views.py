@@ -385,58 +385,15 @@ class MapPanel(QtWidgets.QWidget):
         try:
             if "scan_pixel" not in self.dataset.columns: raise AnalysisError("This recording has no scan_pixel channel.")
             channel = 'z_um' if contact else self.channel.currentData()
-            if objective:
-                p = self.dataset.metadata["parameters"]
-                channel = "current2_na" if p.get("objective_channel") == "Current 2" else "current1_na"
-                self.points = [dict(scan_pixel=a["scan_pixel"], x_um=a["xy"][0], y_um=a["xy"][1],
-                                    value=a["objective_na"], samples=1)
-                               for a in p["attempts"] if a.get("valid") and a.get("objective_na") is not None]
-                if not self.points:
-                    raise AnalysisError("No valid recorded objectives. Inspect the adaptive decision log.")
-            elif contact:
-                if self._contact_cache is None:
-                    self._contact_cache = contact_points(self.dataset, self.cv_groups, self.hop_groups)
-                self.points = list(self._contact_cache)
-            elif cv:
-                if channel not in {"current1_na", "current2_na", "current_density1_ma_cm2", "current_density2_ma_cm2"}: raise AnalysisError("Choose a current or current-density channel for CV potential maps.")
-                self.points = prepare_frames(self.dataset, self.cv_groups, channel=channel, cycle=self.cycle.currentData(),
-                                             leg=self.direction.currentIndex(), axis=[self.potential.value()]).points(0)
-            elif self.statistic.currentText() in ("Pulse mean", "Surface I–t mean"):
-                from .analysis_frames import it_surface_rows
-                from .analysis_tools import hop_selections
-                coordinates = {p['scan_pixel']: p for p in self.dataset.metadata.get('scan_grid', {}).get('pixels', [])}
-                for group in self.hop_groups or hop_selections(self.dataset):
-                    match = it_surface_rows(self.dataset, group)
-                    if match is None or group.pixel not in coordinates: continue
-                    rows, origin = match
-                    values = rows.matrix[:, rows.columns.index(channel)]
-                    if self.statistic.currentText() == "Pulse mean":
-                        from .program import pulses
-                        steps = pulses(self.dataset.metadata["parameters"])
-                        local = (rows.matrix[:, rows.columns.index("elapsed_s")]-origin) % sum(s[1] for s in steps)
-                        values = values[(local >= steps[0][1]) & (local < steps[0][1]+steps[1][1])]
-                    values = values[np.isfinite(values)]
-                    if len(values):
-                        pixel = coordinates[group.pixel]
-                        self.points.append(dict(scan_pixel=group.pixel, x_um=pixel['x_um'], y_um=pixel['y_um'], value=float(np.mean(values)), samples=len(values)))
-            else:
-                self.points = hop_map(self.dataset, channel, self.statistic.currentText(), self.hop_groups)
-            if not self.points:
-                from .analysis_surface_z import contact_failure_reason
-                raise AnalysisError(contact_failure_reason(self.dataset, self.cv_groups, self.hop_groups) if contact else
-                                    'No usable hops for this selection. CV maps need complete cycles crossing the selected potential.')
-            pixels = self.dataset.metadata["scan_grid"]["pixels"]
+            from .map_values import calculate_map
+            self.points,pixels,transforms,channel,self._contact_cache=calculate_map(
+                self.dataset,self.cv_groups,self.hop_groups,statistic=self.statistic.currentText(),
+                channel=channel,cycle=self.cycle.currentData(),leg=self.direction.currentIndex(),
+                potential=self.potential.value(),crop=self.crop_bounds,relative=self.relative_xy.isChecked(),
+                flatten=self.flatten.isChecked(),height=self.height.isChecked(),cache=self._contact_cache)
             from .analysis_crop import inside, grid_spacing
-            self.map.cell_spacing_um = grid_spacing((p['x_um'],p['y_um']) for p in pixels)
+            self.map.cell_spacing_um = grid_spacing((p['x_um'],p['y_um']) for p in self.dataset.metadata['scan_grid']['pixels'])
             self.map.export_context = dict(crop_xy_um=self.crop_bounds, channel=channel, statistic=self.statistic.currentText(), potential_v=self.potential.value() if cv else None, cycle=self.cycle.currentData() if cv else None, segment=self.direction.currentText() if cv else None)
-            self.points = [p for p in self.points if inside(p['x_um'], p['y_um'], self.crop_bounds)]
-            pixels = [p for p in pixels if inside(p['x_um'], p['y_um'], self.crop_bounds)]
-            if not self.points: raise AnalysisError('No usable hops inside the XY crop; reset or adjust Crop XY.')
-            origin = scan_origin(self.dataset, coordinates=[(p['x_um'],p['y_um']) for p in pixels],
-                                 spacing=self.map.cell_spacing_um) if self.relative_xy.isChecked() else (0., 0.)
-            self.points, transforms = transform_points(self.points, origin=origin,
-                flatten=contact and self.flatten.isChecked(), height=contact and self.height.isChecked())
-            pixels = [dict(p, x_um=p['x_um']-origin[0], y_um=p['y_um']-origin[1]) for p in pixels]
             self.map.export_context.update(transforms, xy_coordinates='map-corner-relative' if self.relative_xy.isChecked() else 'piezo')
             self.map.export_context.update(normalization=self.dataset.metadata.get('analysis_normalization'),
                                            retraction=self.dataset.metadata.get('analysis_retraction'),
