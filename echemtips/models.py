@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .program import cycle_seconds, pulses
+from .program import cycle_seconds, timed_steps
 from dataclasses import asdict, dataclass, field
 import json
 import math
@@ -491,10 +491,7 @@ class ApproachITParameters(ApproachParameters, ConditioningParameters):
 
     def it_steps(self) -> list[tuple[float, float, str]]:
         """Expand all cycles into labelled ``(potential, duration, stage)`` steps."""
-        steps: list[tuple[float, float, str]] = []
-        for _ in range(self.cycles):
-            steps.extend(pulses(self))
-        return self.conditioning_steps('pre') + steps + self.conditioning_steps('post')
+        return timed_steps(self)
 
     def validate(self, settings: AppSettings) -> list[str]:
         """Validate the approach and every potential/hold in the I–t program."""
@@ -950,10 +947,7 @@ class ScanHoppingITParameters(BoundedScanRetraction, ConditioningParameters, Mot
 
     def it_steps(self) -> list[tuple[float, float, str]]:
         """Expand all cycles into labelled potential/hold steps."""
-        steps: list[tuple[float, float, str]] = []
-        for _ in range(self.cycles):
-            steps.extend(pulses(self))
-        return self.conditioning_steps('pre') + steps + self.conditioning_steps('post')
+        return timed_steps(self)
 
     def validate(self, settings: AppSettings) -> list[str]:
         """Validate geometry, motion, contact, I–t, retraction, and tag limits."""

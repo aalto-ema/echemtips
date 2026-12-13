@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .program import sweeps
+from .program import sweeps, sweep_targets
 from dataclasses import dataclass
 from enum import Enum
 from .conditioning import conditioned, tick_conditioning, set_phase, phase_code
@@ -161,9 +161,7 @@ class ApproachCVExperiment:
         else:
             self.backend.set_voltage(1, p.cv_start_v)
         self._cv_voltage = p.cv_start_v
-        self._segments = []
-        for _ in range(p.total_cv_cycles):
-            self._segments.extend(((p.cv_vertex1_v,) if p.waveform == "LSV" else (p.cv_vertex1_v, p.cv_vertex2_v, p.cv_start_v)))
+        self._segments = sweep_targets(p)
         self._segment_index = 0
         self.state = ExperimentState.CV
         self.detail = p.cycle_description(0)
@@ -468,9 +466,7 @@ class ScanHoppingCVExperiment:
         self.backend.stop_motion()
         self.backend.set_voltage(1, p.cv_start_v)
         self._cv_voltage = p.cv_start_v
-        self._segments = []
-        for _ in range(p.cycles):
-            self._segments.extend((p.cv_vertex1_v,) if p.waveform == "LSV" else (p.cv_vertex1_v, p.cv_vertex2_v, p.cv_start_v))
+        self._segments = sweep_targets(p)
         self._segment_index = 0
         self.state = ExperimentState.CV
         self.detail = f"Point {self.point_index + 1}/{p.execution_point_count} · CV"
@@ -741,8 +737,7 @@ class CVExperiment:
         else:
             self._targets = []
             if hasattr(self.backend, 'simulated_waveform'): self.backend.simulated_waveform('sweep', params.scan_rate_v_s, standalone=True)
-            for _ in range(params.cycles):
-                self._targets.extend((params.vertex1_v,) if params.waveform == "LSV" else (params.vertex1_v, params.vertex2_v, params.start_v))
+            self._targets = sweep_targets(params)
             if params.jump_at_start:
                 self.backend.set_voltage(1, params.start_v)
                 self._voltage = params.start_v

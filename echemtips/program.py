@@ -18,6 +18,16 @@ def sweeps(p):
     return ((s,a),) if mode == "LSV" else ((s,a),(a,b),(b,s))
 
 
+def sweep_targets(p):
+    """Expand repeated cycles at every rate for stationary or spatial execution."""
+    return [end for _,end in sweeps(p)] * getattr(p,"total_cv_cycles",p.cycles)
+
+
+def timed_steps(p):
+    """Compile the shared pulse sequence with conditioning once per landing."""
+    return p.conditioning_steps('pre') + list(pulses(p))*p.cycles + p.conditioning_steps('post')
+
+
 def cycle_seconds(p, rate=None):
     """Return one sweep or CV duration at the selected scan rate."""
     if rate is None:
