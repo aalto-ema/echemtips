@@ -56,7 +56,10 @@ class AreaPanel(Q.QWidget):
         layout.addWidget(advanced)
         actions=Q.QHBoxLayout(); layout.addLayout(actions)
         actions.addWidget(button('Detect / apply',self._apply,'primary'))
-        if not diagnostic_only: actions.addWidget(button('Import areas (JSON)…',self._import))
+        if not diagnostic_only:
+            from .sem import open_image
+            actions.addWidget(button('SEM image…',lambda:open_image(self)))
+            actions.addWidget(button('Import areas (JSON)…',self._import))
         actions.addWidget(button('Export landing diagnostics…',self._export))
         self.notice=label('Press Detect / apply to inspect recorded retractions. No acquisition settings are changed.',word_wrap=True)
         layout.addWidget(self.notice)
@@ -122,6 +125,8 @@ class AreaPanel(Q.QWidget):
             data=json.loads(Path(path).read_text())
             if data.get('units')!='um2' or data.get('id_column')!='scan_pixel':
                 raise ValueError('Use units="um2", id_column="scan_pixel" and areas={"0": area, ...}; IDs are zero-based.')
+            if data.get('recording_id') and (not self.dataset or self.dataset.metadata.get('recording_id')!=data['recording_id']):
+                raise ValueError('These areas were saved for a different recording.')
             areas=data['areas']
             if not isinstance(areas,dict) or not areas: raise ValueError('No areas supplied')
             for k,v in areas.items():

@@ -38,11 +38,13 @@ class LinkedTraces(Q.QWidget):
         self.add=Q.QCheckBox("Overlay")
         self.mode=Q.QComboBox()
         self.mode.addItems(["Surface","Approach","Retraction","Whole hop"])
-        self.region=button("Average visible region",self._region)
+        from .regions import compare
+        self.region=button("Average crop",self._region)
+        self.compare=button("Compare regions…",lambda:compare(self))
         self.region.setToolTip("Use Crop XY to define a rectangular region. Averages use the selected CV leg or surface I–t.")
         self.clear_button=button("Clear",self.reset)
         row.addWidget(self.enabled)
-        self.extra=(self.add,self.mode,self.region,self.clear_button)
+        self.extra=(self.add,self.mode,self.region,self.compare,self.clear_button)
         for obj in self.extra: row.addWidget(obj)
         row.addStretch()
         self.split=Q.QSplitter()
@@ -79,26 +81,27 @@ class LinkedTraces(Q.QWidget):
         self._draw()
 
     def _region(self):
-        self.ids={p["scan_pixel"] for p in self.owner.map_panel.points}
+        self.ids={p["scan_pixel"] for p in self.owner.map_panel.points}-self.owner.science.excluded
         self.mode.setCurrentIndex(0)
         self._draw(average=True)
 
-    def _draw(self,*_,average=False):
+    def _draw(self,*_,average=False,region=None):
         w=self.owner
         m=w.map_panel
-        if not self.ids or not w.dataset: return self.reset()
+        ids=self.ids if region is None else region
+        if not ids or not w.dataset: return self.reset() if region is None else None
         channel=m.channel.currentData()
         if not channel or not channel.startswith("current"): channel="current1_na"
-        if channel not in w.dataset.columns: return self.reset()
+        if channel not in w.dataset.columns: return self.reset() if region is None else None
         self.note.setToolTip("")
-        mode=self.mode.currentIndex()
+        mode=self.mode.currentIndex() if region is None else 0
         groups=m.cv_groups if mode==0 and m.cv_groups else m.hop_groups
         curves=[]
         cycle=m.cycle.currentData()
         combine=mode==0 and bool(m.cv_groups) and cycle is None
         by_pixel={}
         for g in groups:
-            if g.pixel not in self.ids: continue
+            if g.pixel not in ids: continue
             rows=g.rows
             xkey="elapsed_s"
             if mode==0 and m.cv_groups:
@@ -139,6 +142,12 @@ class LinkedTraces(Q.QWidget):
             if count.any():
                 values=np.divide(total,count,out=np.full_like(total,np.nan),where=count>0)
                 curves.append((f"Hop {pixel+1}",axis,values,PLOT_COLORS[len(curves)%len(PLOT_COLORS)]))
+        if region is not None:
+            if not curves: return
+            from .analysis_tools import signal_label
+            grid,mean,sd,n=_average(curves)
+            if n: return signal_label(xkey),signal_label(channel),grid,mean,sd
+            return
         if not curves:
             self.note.clear()
             return self.plot.set_message("No matching response")
@@ -152,20 +161,10 @@ class LinkedTraces(Q.QWidget):
         if len(self.ids)==1:
             self._describe(next(iter(self.ids)),program if mode==0 else self.mode.currentText())
         if average:
-            grid=curves[0][1]
-            if len(grid)>5000: grid=grid[np.linspace(0,len(grid)-1,5000).astype(int)]
-            mean=np.zeros(len(grid)); variance=mean.copy(); n=0
-            for _,x,y,_ in curves:
-                v=interpolate(x,y,grid)
-                if not np.any(np.isfinite(v)): continue
-                n+=1
-                delta=v-mean
-                mean+=delta/n
-                variance+=delta*(v-mean)
+            grid,mean,sd,n=_average(curves)
             if n<2 or not np.isfinite(mean).any():
                 self.note.clear()
                 return self.plot.set_message("Need two overlapping responses")
-            sd=np.sqrt(np.maximum(0,variance/(n-1)))
             curves=[("Mean",grid,mean,"#008477"),("+SD",grid,mean+sd,"#687aa2"),("−SD",grid,mean-sd,"#687aa2")]
             self.note.setText(f"{n} responses · common range · sample SD · {program}")
         self.plot.set_data(curves[:12])
@@ -195,3 +194,20 @@ class LinkedTraces(Q.QWidget):
         self.note.setText(" · ".join(parts))
         self.note.setToolTip(json.dumps(site.get("measurement_program",site),indent=2,default=str))
         self.plot.export_context.update(site=site,contact_z=z,review=review)
+
+def _average(curves):
+    """Use a common support, retaining gaps and equal weighting per site."""
+    grid=curves[0][1]
+    if len(grid)>5000: grid=grid[np.linspace(0,len(grid)-1,5000).astype(int)]
+    mean=np.zeros(len(grid))
+    variance=mean.copy()
+    n=0
+    for _,x,y,_ in curves:
+        v=interpolate(x,y,grid)
+        if not np.any(np.isfinite(v)): continue
+        n+=1
+        delta=v-mean
+        mean+=delta/n
+        variance+=delta*(v-mean)
+    sd=np.sqrt(np.maximum(0,variance/(n-1))) if n>1 else np.full_like(mean,np.nan)
+    return grid,mean,sd,n
