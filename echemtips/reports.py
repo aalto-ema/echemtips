@@ -45,7 +45,7 @@ def portable(recipe):
     if area.get('mode')=='per_landing':
         raise ValueError('Per-landing areas belong to one recording. Use a single report or select another area source.')
     for key in ('areas_um2','import_source','registration'): area.pop(key,None)
-    if not 1<=int(out['smoothing_window'])<=100001: raise ValueError('Invalid smoothing window')
+    if not 1<=int(out['smoothing_window'])<=10001: raise ValueError('Invalid smoothing window')
     return out
 
 

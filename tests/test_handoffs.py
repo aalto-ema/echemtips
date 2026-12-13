@@ -44,3 +44,56 @@ class Handoffs(unittest.TestCase):
             self.assertEqual(len(rows),2)
             for path,fields,meta in rows:
                 self.assertEqual(fields[1:5],["Au","Watch Current","aborted","Session 1"])
+
+    def test_native_fallback_and_repeated_landing(self):
+        from echemtips.recording_io import H5Stream, native_landing, _library
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/'sample.h5'
+            stream=H5Stream(path,('elapsed_s','scan_pixel'))
+            for i,k in enumerate([0,1,1,0,-2]):
+                stream.writerow(dict(elapsed_s=i,scan_pixel=k))
+            stream.checkpoint(dict(status='aborted'))
+            stream.data.resize(20,axis=0)
+            stream.close()
+            self.assertEqual(native_landing(path,0)[1][:,0].tolist(),[0,3])
+            with _library().File(path,'r+') as f: del f['landing_ranges']
+            self.assertEqual(native_landing(path,0)[1][:,0].tolist(),[0,3])
+            with self.assertRaises(ValueError): native_landing(path,-2)
+
+    def test_sem_geometry_and_regions(self):
+        import numpy as np
+        from echemtips.sem import register,ellipse_area
+        from echemtips.regions import summary
+        xy=np.array([[0,0],[10,0],[0,10],[5,5]])
+        t,rms=register(xy,xy*[2,-2]+50)
+        self.assertAlmostEqual(rms,0.)
+        self.assertAlmostEqual(ellipse_area([10,20],.1),np.pi/2)
+        with self.assertRaises(ValueError): register(xy[:2],xy[:2])
+        points=[dict(x_um=x,y_um=y,scan_pixel=i,value=i) for i,(x,y) in enumerate(xy)]
+        _,values,_=summary(points,[0,6,0,10],{2})
+        self.assertEqual(values.tolist(),[0,3])
+
+    def test_recipe_output_matches_display(self):
+        import time,csv
+        from echemtips.analysis_window import AnalysisWindow
+        from echemtips.synthetic import generate
+        from echemtips.reports import capture,portable,generate as report
+        app=create_application()
+        with tempfile.TemporaryDirectory() as root:
+            path=generate(root,'CV',2)
+            w=AnalysisWindow(path)
+            self.addCleanup(w.close)
+            deadline=time.monotonic()+20
+            while w.loading and time.monotonic()<deadline:
+                app.processEvents()
+                time.sleep(.01)
+            self.assertEqual(len(w.map_panel.points),4)
+            recipe=portable(capture(w))
+            folder=Path(root)/'report'
+            self.assertEqual(report(path,folder,recipe,manual=[1]),[])
+            with (folder/'selection.csv').open() as stream:
+                values={int(r['scan_pixel']):float(r['value']) for r in csv.DictReader(stream)}
+            self.assertEqual(values,{p['scan_pixel']:p['value'] for p in w.map_panel.points if p['scan_pixel']!=1})
+            self.assertTrue((folder/'report.pdf').read_bytes().startswith(b'%PDF'))
+            with self.assertRaises(ValueError): portable(dict(recipe,area_config={'mode':'per_landing'}))
+            with self.assertRaises(ValueError): report(path,folder,dict(recipe,polarity='other'))
