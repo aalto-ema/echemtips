@@ -104,6 +104,10 @@ class LayoutWorkspace(QtCore.QObject):
         self.sidebar_toggle = toggle; sidebar.setVisible(toggle.isChecked())
         toggle.setShortcut('Ctrl+B'); toggle.toggled.connect(sidebar.setVisible)
         view.addAction('Experiment library…', app.open_library).setShortcut('Ctrl+K')
+        self.running=view.addAction("Switch to monitoring layout on Start")
+        self.running.setCheckable(True)
+        self.running.setChecked(self.store.value("running",False,type=bool))
+        self.running.toggled.connect(lambda checked:self.store.setValue("running",checked))
         self.compact = view.addAction("Compact sidebar")
         self.compact.setCheckable(True)
         def _compact(enabled):
@@ -170,6 +174,8 @@ class LayoutWorkspace(QtCore.QObject):
             menu_button.setMenu(menu); menu_button.setPopupMode(Q.QToolButton.ToolButtonPopupMode.InstantPopup)
             page.layout().itemAt(0).layout().addWidget(menu_button)
         tabs = page.body.findChild(Q.QTabWidget)
+        from .live_overview import attach
+        attach(page,tabs)
         if tabs:
             for index in range(tabs.count()):
                 panel = tabs.widget(index)

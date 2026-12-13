@@ -1107,6 +1107,8 @@ class ManagedExperimentPage(BasePage):
             self._last_form = None
         self.last_parameters = asdict(parameters)
         self._run_start = time.monotonic()
+        from .live_overview import started
+        if hasattr(self,"results_button"): started(self)
         self.state_label.setText("Starting")
         self.detail_label.setText("Preparing the FPGA/simulation sequence.")
         self.progress.setValue(0)
@@ -2668,6 +2670,8 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         if path is not None and adaptive is not None: adaptive.finish_report(path,status)
         if was_active and path is not None:
             self.recent_recordings.remember(path)
+            from .live_overview import finished
+            finished(self,name,path,status)
         if was_active and status == 'complete':
             self.desktop_status.notify('Recording complete', name + (' · ' + path.name if path else ''))
         self._sync_action_states()

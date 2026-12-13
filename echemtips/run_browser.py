@@ -198,12 +198,18 @@ class Browser(Q.QDialog):
         self.accept()
 
     def _repeat(self):
-        from .setup_transfer import apply_setup
         path,fields,meta=self.chosen[0]
-        try:
-            if path.suffix.lower()=='.csv': meta=json.loads(path.with_suffix('.json').read_text())
-            else:
-                from .recording_io import _read_header,_library
-                with _library().File(path,'r') as f: meta=_read_header(f)[2]
-            if apply_setup(self.parent(),RECORDERS[fields[2]],meta): self.accept()
-        except (ValueError,OSError,KeyError) as exc: self.parent().show_error(str(exc))
+        if repeat_setup(self.parent(),path,fields[2]): self.accept()
+
+
+def repeat_setup(app,path,name):
+    """Read the complete parameter set only for a selected recording."""
+    from .setup_transfer import apply_setup
+    try:
+        if path.suffix.lower()=='.csv': meta=json.loads(path.with_suffix('.json').read_text())
+        else:
+            from .recording_io import _read_header,_library
+            with _library().File(path,'r') as f: meta=_read_header(f)[2]
+        if name!=meta["experiment"]: raise ValueError("Recording changed. Refresh the browser.")
+        return apply_setup(app,RECORDERS[name],meta)
+    except (ValueError,OSError,KeyError) as exc: app.show_error(str(exc))

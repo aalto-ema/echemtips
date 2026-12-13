@@ -82,6 +82,8 @@ class OperatorWorkspace(QtCore.QObject):
         self.state.setStyleSheet('padding: 1px 5px; font-weight: bold;' + ('color: #a95e06;' if a.settings.mode == 'Simulation' else ''))
         for page in a.pages.loaded.values():
             if hasattr(page, 'experiment_key') and page.experiment_key:
+                if hasattr(page,"overview") and page.overview.isVisible():
+                    page.overview.refresh()
                 layout = page.body.layout()
                 setup = getattr(page, "setup_panel", None) or (layout.itemAt(0).widget() if layout and layout.count() else None)
                 if setup: setup.setEnabled(not page.experiment.active)
