@@ -61,10 +61,21 @@ def cv_selections(dataset: AnalysisDataset, cycles=None) -> list[Selection]:
     return result
 
 
+def _surface_transient(dataset):
+    from .analysis_frames import it_surface_rows
+    match = it_surface_rows(dataset, Selection("Approach",dataset.rows,"All phases"))
+    return [Selection("Surface I–t",match[0],"Complete I–t program inferred from E1 transitions")] if match else []
+
+
 register_provider(AnalysisProvider("recording", "Whole recording", lambda d: True,
     lambda d: [Selection("Whole recording", d.rows, "All recorded phases", segment_starts=tuple(d.metadata.get("segment_starts", ())))]))
 register_provider(AnalysisProvider("hops", "Recorded hops", lambda d: "scan_pixel" in d.columns, hop_selections))
 register_provider(AnalysisProvider("cv", "Complete CV cycles", lambda d: "voltage1_v" in d.columns, cv_selections))
+
+
+register_provider(AnalysisProvider("surface_it","Surface I–t",
+    lambda d: not d.metadata.get("scan_grid") and "step_hold_s" in (d.metadata.get("parameters") or {})
+              and "voltage1_v" in d.columns, _surface_transient))
 
 
 SIGNALS = {

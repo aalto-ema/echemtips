@@ -32,6 +32,21 @@ class Handoffs(unittest.TestCase):
         self.assertEqual(target.parameters().feedback_threshold_na,.022)
         self.assertNotEqual(target.parameters().start_z_um,83)
 
+    def test_it_surface_requires_unambiguous_program(self):
+        from echemtips.analysis_tools import PROVIDERS
+        from echemtips.analysis_core import AnalysisDataset
+        from echemtips.synthetic import generate
+        with tempfile.TemporaryDirectory() as root:
+            data = AnalysisDataset.load(generate(root,'I–t',2))
+            data.metadata.pop('scan_grid')
+            provider = PROVIDERS['surface_it']
+            self.assertTrue(provider.supports(data))
+            self.assertFalse(provider.extract(data))
+            data.rows = PROVIDERS['hops'].extract(data)[0].rows
+            selected = provider.extract(data)
+            self.assertEqual(len(selected),1)
+            self.assertLess(len(selected[0].rows),len(data.rows))
+
     def test_index(self):
         with tempfile.TemporaryDirectory() as root:
             for fmt in ("CSV + JSON","HDF5"):

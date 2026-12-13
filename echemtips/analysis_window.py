@@ -571,6 +571,8 @@ class AnalysisWindow(QtWidgets.QMainWindow):
                 if not self.workspace.pending: self.science.run()
             elif meta.get("scan_grid"): view = self.map_panel
             elif self.cycles: view = self.cv_tab
+            elif self.groups.get("surface_it"):
+                self.explorer.provider.setCurrentIndex(self.explorer.provider.findData("surface_it"))
             elif self.dataset.experiment.lower() == "watch position" and "z_um" in self.dataset.columns:
                 self.explorer.y_signal.setCurrentIndex(self.explorer.y_signal.findData("z_um"))
             elif self.dataset.experiment.lower() == "approach":
