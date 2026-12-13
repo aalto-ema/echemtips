@@ -50,21 +50,32 @@ def edit_geometry(page):
                         controls[i].setValue(value + (-delta if reverse[i].isChecked() else delta))
                 anchor.clicked.connect(apply_xy)
                 layout.addRow(anchor)
+        lock=Q.QCheckBox("Exact equal spacing · adjust area to whole hops")
+        layout.addRow(lock)
+        def _geometry():
+            values=grid_geometry(*(c.value() for c in controls))
+            if lock.isChecked():
+                for i,axis in enumerate("xy"):
+                    half=(values[axis+"_points"]-1)*controls[4].value()/2
+                    values[axis+"_start"]=controls[i].value()-half
+                    values[axis+"_end"]=controls[i].value()+half
+            return values
         summary = Q.QLabel(); summary.setWordWrap(True); layout.addRow(summary)
         def preview():
             """Show exact resulting spacing before the geometry is accepted."""
             try:
-                values = grid_geometry(*(control.value() for control in controls))
+                values = _geometry()
                 dx = (values['x_end']-values['x_start']) / max(1, values['x_points']-1)
                 dy = (values['y_end']-values['y_start']) / max(1, values['y_points']-1)
-                summary.setText(f"{values['x_points']} × {values['y_points']} points · actual spacing X {dx:g}, Y {dy:g} µm. Endpoints are preserved; point count is rounded. Reconfirm combinatorial assignments after grid changes.")
+                summary.setText(f"{values['x_points']} × {values['y_points']} points · actual spacing X {dx:g}, Y {dy:g} µm. Area {(values['x_end']-values['x_start']):g} × {(values['y_end']-values['y_start']):g} µm. Reconfirm combinatorial assignments after grid changes.")
             except ValueError as exc: summary.setText(str(exc))
+        lock.toggled.connect(preview)
         for control in controls: control.valueChanged.connect(preview)
         preview()
         actions = Q.QDialogButtonBox(Q.QDialogButtonBox.StandardButton.Ok | Q.QDialogButtonBox.StandardButton.Cancel)
         actions.accepted.connect(dialog.accept); actions.rejected.connect(dialog.reject); layout.addRow(actions)
         if dialog.exec() != Q.QDialog.DialogCode.Accepted: return
-        values = grid_geometry(*(control.value() for control in controls))
+        values = _geometry()
         if min(values['x_start'],values['y_start']) < 0 or values['x_end'] > page.app.settings.x_range_um or values['y_end'] > page.app.settings.y_range_um:
             raise ValueError('The proposed region is outside the configured piezo ranges.')
         for axis,check in zip("xy",reverse):

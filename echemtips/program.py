@@ -74,6 +74,11 @@ def preview(p, settings):
         duration = p.max_duration_s
     elif hasattr(p,"execution_point_count"):
         parts.append(f"{p.point_count} sites + {p.execution_point_count-p.point_count} marker · ΔXY {p.spacing_um[0]:g} × {p.spacing_um[1]:g} µm")
+        if p.marker_enabled:
+            x,y=p.marker_position()
+            xs=(p.x_start_um,p.x_end_um,x)
+            ys=(p.y_start_um,p.y_end_um,y)
+            parts.append(f"With marker X {min(xs):g}–{max(xs):g}, Y {min(ys):g}–{max(ys):g} µm")
         duration = p.estimated_known_duration_s()
         parts.append((f"≈ {duration:.1f} s" if duration < 60 else f"≈ {duration/60:.1f} min") + " + first move and approach")
     elif duration:
