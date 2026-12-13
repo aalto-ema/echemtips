@@ -14,10 +14,41 @@ def _options(w,recipe):
     title=Q.QLabel(f"{recipe['experiment']}   ·   {m['statistic']}\nMap and metric selections are independent. Check the recipe below.")
     title.setWordWrap(True)
     box.addWidget(title)
-    summary=Q.QPlainTextEdit(json.dumps({k:v for k,v in recipe.items() if k!='area_config'},indent=2,ensure_ascii=False))
+    from .analysis_tools import signal_label
+    tabs=Q.QTabWidget()
+    box.addWidget(tabs)
+    details=Q.QWidget()
+    form=Q.QFormLayout(details)
+    def _row(title,text):
+        value=Q.QLabel(str(text))
+        value.setTextFormat(C.Qt.PlainText)
+        value.setWordWrap(True)
+        form.addRow(title,value)
+    if recipe.get('condition_name'): _row('Condition',recipe['condition_name'])
+    if m['statistic']=='CV at potential':
+        cycle=m['cycle'] if m['cycle'] is not None else 'mean'
+        _row('Map',f"{signal_label(m['channel'])} at {m['potential']:g} V · cycle {cycle} · segment {m['leg']+1}")
+    elif m['statistic']=='Recorded adaptive objective':
+        _row('Map','Original objective (nA)')
+    elif m['statistic'].startswith('Contact'):
+        _row('Map','Height (µm)' if m['height'] else 'Contact Z (µm)')
+    elif m['channel']: _row('Map',signal_label(m['channel']))
+    metric=recipe['metrics']
+    _row('Metrics',f"{signal_label(metric['channel'])} · cycle {metric['cycle']}")
+    _row('Smoothing',f"{recipe['smoothing_method'].replace('_',' ')} · {recipe['smoothing_window']} samples"
+        if recipe['smoothing_window']>1 else 'Off')
+    ref=recipe['reference_config']
+    _row('Potential scale',(ref.get('custom_label') if ref.get('mode')=='custom' else ref.get('target'))
+         if ref.get('enabled') else 'As recorded')
+    _row('Area normalization',recipe['area_config'].get('mode','none').replace('_',' '))
+    if m['crop']: _row('XY crop (maps only)',str(m['crop'])+' µm')
+    review=Q.QScrollArea()
+    review.setWidgetResizable(True)
+    review.setWidget(details)
+    tabs.addTab(review,'Summary')
+    summary=Q.QPlainTextEdit(json.dumps({k:v for k,v in recipe.items() if k not in ('limits','exclude_flags')},indent=2,ensure_ascii=False))
     summary.setReadOnly(True)
-    box.addWidget(summary)
-    box.addWidget(Q.QLabel('Area normalization   ·   '+recipe['area_config'].get('mode','none')))
+    tabs.addTab(summary,'Processing details')
     row=Q.QHBoxLayout()
     box.addLayout(row)
     fixed=Q.QCheckBox('Fixed map range (native units)')

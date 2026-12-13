@@ -108,6 +108,10 @@ class Handoffs(unittest.TestCase):
             self.assertEqual(w.map_panel.selection_status.text(),'Custom selection')
             w.map_panel.restore_acquired()
             self.assertEqual(w.map_panel.selection_status.text(),'Recorded selection')
+            from echemtips.map_values import calculate_map
+            _,_,_,channel,_=calculate_map(w.dataset,w.groups['cv'],w.groups['hops'],
+                statistic='Contact Z (surface estimate)',channel='current1_na',cycle=1,leg=0,potential=0,height=True)
+            self.assertEqual(channel,'z_um')
             recipe=portable(capture(w))
             folder=Path(root)/'report'
             self.assertEqual(report(path,folder,recipe,manual=[1]),[])

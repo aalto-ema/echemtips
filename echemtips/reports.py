@@ -148,7 +148,7 @@ def generate(path,folder,recipe,manual=(),source=None):
                 if title.startswith('Contact'): title='Height above minimum' if options['height'] else 'Contact Z'
                 if title=='CV at potential': title+=f" {options['potential']:g} V"
                 if title=='Recorded adaptive objective': unit='Original objective (nA)'
-                elif key=='z_um': unit='Z (µm)'
+                elif key=='z_um': unit='Height (µm)' if options['height'] else 'Contact Z (µm)'
                 else: unit=signal_label(key)
                 maps[name]=(rows,title,unit)
                 transforms[name]=info

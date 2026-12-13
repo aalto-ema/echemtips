@@ -23,6 +23,7 @@ def calculate_map(dataset,cv_groups,hop_groups,*,statistic,channel,cycle,leg,pot
         if not points:
             raise AnalysisError("No valid recorded objectives. Inspect the adaptive decision log.")
     elif contact:
+        channel = "z_um"
         if cache is None:
             cache = contact_points(dataset, cv_groups, hop_groups)
         points = list(cache)
@@ -57,6 +58,7 @@ def calculate_map(dataset,cv_groups,hop_groups,*,statistic,channel,cycle,leg,pot
     pixels=dataset.metadata["scan_grid"]["pixels"]
     spacing=grid_spacing((p["x_um"],p["y_um"]) for p in pixels)
     points=[p for p in points if p["scan_pixel"] not in excluded]
+    if not points: raise AnalysisError("All usable sites were excluded from this map.")
     points = [p for p in points if inside(p['x_um'], p['y_um'], crop)]
     pixels = [p for p in pixels if inside(p['x_um'], p['y_um'], crop)]
     if not points: raise AnalysisError('No usable hops inside the XY crop; reset or adjust Crop XY.')

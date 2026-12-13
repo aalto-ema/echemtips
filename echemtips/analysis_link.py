@@ -93,7 +93,7 @@ class LinkedTraces(Q.QWidget):
         channel=m.channel.currentData()
         if not channel or not channel.startswith("current"): channel="current1_na"
         if channel not in w.dataset.columns: return self.reset() if region is None else None
-        self.note.setToolTip("")
+        if region is None: self.note.setToolTip("")
         mode=self.mode.currentIndex() if region is None else 0
         groups=m.cv_groups if mode==0 and m.cv_groups else m.hop_groups
         curves=[]
