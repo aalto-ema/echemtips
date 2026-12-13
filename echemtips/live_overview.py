@@ -84,6 +84,10 @@ class Overview(Q.QWidget):
             legend='Teal recorded   ·   Orange review (early contact or flagged attempt)   ·   Grey pending or unavailable'
         self.dots.setData(pos=[r[0] for r in rows],brush=[pg.mkBrush(c) for c in colors]) if colors else self.dots.clear()
         if len(zs)>1: legend+=f'   ·   First to latest contact ΔZ {zs[-1]-zs[0]:+.3g} µm (includes topography)'
+        if hasattr(page,'lsv'):
+            baselines=[a['baseline_na'] for a in p.attempts if a.get('baseline_na') is not None]
+            if len(baselines)>1:
+                legend+=f'   ·   Baseline change {(baselines[-1]-baselines[0])*1000:+.3g} pA'
         self.summary.setText(legend)
 
 

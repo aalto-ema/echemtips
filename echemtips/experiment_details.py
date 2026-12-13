@@ -95,14 +95,16 @@ class DetailsDialog(Q.QDialog):
         tabs.addTab(scroll, 'Experiment details')
         if summary:
             review = Q.QPlainTextEdit(); review.setReadOnly(True)
-            review.setPlainText(summary + '\n\nParameter snapshot:\n' + parameters)
             tabs.addTab(review, 'Run review')
             if program is not None:
                 tabs.addTab(_sequence(program), 'Sequence')
             tabs.setCurrentWidget(review)
             tabs.setTabText(0, "Sample and pipette")
-            review.setPlainText(summary + "\n\n" + " · ".join(str(values.get(k)) for k in
-                ("session", "sample", "pipette_id", "electrolyte", "atmosphere") if values.get(k)))
+            def _summary():
+                current = self.values()
+                review.setPlainText(summary + "\n\n" + " · ".join(current[k] for k in
+                    ("session", "sample", "pipette_id", "electrolyte", "atmosphere") if current.get(k)))
+            tabs.currentChanged.connect(lambda _: _summary() if tabs.currentWidget() == review else None)
             snapshot = Q.QPlainTextEdit(parameters)
             snapshot.setReadOnly(True)
             tabs.addTab(snapshot, "Parameters")
@@ -124,6 +126,7 @@ class DetailsDialog(Q.QDialog):
         self.barrel.setCurrentText(values.get('pipette', 'Not specified'))
         for key, entry in self.entries.items(): entry.setText(str(values.get(key, '')))
         self.notes.setPlainText(values.get('notes', ''))
+        if summary: _summary()
 
     def values(self):
         """Return plain descriptive strings; no annotation changes instrument behavior."""

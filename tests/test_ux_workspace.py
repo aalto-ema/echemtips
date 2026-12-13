@@ -57,6 +57,15 @@ class WorkspaceTests(unittest.TestCase):
         self.assertIn("duplicate",page.start_button.toolTip().lower())
         rows = [Sample(i/100,0,0,0,.1,0,-.006,0) for i in range(50)]
         self.assertIn("50/50",baseline_report(rows,page.parameters()))
+        page.x_end.entry.setText("65")
+        page.setup_ui.refresh()
+        self.w.operator_workspace.observe(rows)
+        self.w.operator_workspace.refresh()
+        self.assertTrue(page.start_button.isEnabled())
+        self.assertEqual(page.state_label.text(),"Check baseline")
+        self.w.operator_workspace.recent.clear()
+        self.w.operator_workspace.refresh()
+        self.assertEqual(page.state_label.text(),"Ready")
 
     def test_setup_lock_and_display_changes(self):
         """Display preferences remain editable while run controls are locked."""
