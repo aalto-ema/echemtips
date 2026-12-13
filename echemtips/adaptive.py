@@ -522,16 +522,29 @@ class AdaptiveExperiment:
                     self.proposal = self.model
                     self._present()
             elif time.monotonic()-self._model_started>30: raise RuntimeError("Spatial model timed out; probe remains retracted.")
-        elif self.phase in {"travel_z","travel_x","travel_y","return","return_rejected"} and self._motion_done():
+        elif self.phase == "final_fit" or (
+            self.phase in {"travel_z","travel_x","travel_y","return","return_rejected"} and self._motion_done()
+        ):
             if self.phase == "return_rejected":
                 self._after_landing()
-            elif self.phase == "return":
+            elif self.phase in {"return", "final_fit"}:
                 if self._final_fit is not None:
-                    if not self._final_fit.done():
+                    if self.phase == "return":
+                        # Travel is confirmed. Never charge computation against the motion deadline.
+                        self.phase = "final_fit"
+                        self._fit_started = time.monotonic()
+                        self._return_detail = self.detail
+                    if not self._final_fit.done() and time.monotonic()-self._fit_started < 30:
                         self.detail = "At initial Z · fitting final model"
                         return self._update()
-                    self.model = self._final_fit.result()
-                    self.detail += f" · model fitted to {self.model['count']} valid landings"
+                    self.detail = self._return_detail
+                    if self._final_fit.done():
+                        self.model = self._final_fit.result()
+                        self.detail += f" · model fitted to {self.model['count']} valid landings"
+                    else:
+                        self._final_fit.cancel()
+                        self.model = None
+                        self.detail += " · final fit timed out, measured data retained"
                 else:
                     self.model = None
                     if self._return_success:

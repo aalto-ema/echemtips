@@ -67,7 +67,7 @@ class AdaptiveTests(unittest.TestCase):
                         sample=backend.read_sample()
                         e.tick_samples([sample])
                         if e.phase=='tilt_approval': e.approve()
-                        if e.phase=='model': time.sleep(.001)
+                        if e.phase in {'model', 'final_fit'}: time.sleep(.001)
                         if not e.active: break
                     self.assertEqual(e.state,ExperimentState.COMPLETE,e.detail)
                     self.assertEqual(len(e.params.attempts),7,e.detail)
@@ -166,7 +166,7 @@ class AdaptiveTests(unittest.TestCase):
                 experiment.tick_samples([sample])
                 recorder.append(sample)
                 if experiment.phase == 'tilt_approval': experiment.approve()
-                if experiment.phase == 'model': time.sleep(.002)
+                if experiment.phase in {'model', 'final_fit'}: time.sleep(.002)
                 if not experiment.active: break
             self.assertEqual(experiment.state,ExperimentState.COMPLETE,experiment.detail)
             self.assertEqual(experiment.model["count"],budget)
@@ -211,6 +211,27 @@ class AdaptiveTests(unittest.TestCase):
         regs['WaitingForWayPoints'].value = True; d.read_samples()
         d.approach_cv_status()
         self.assertEqual(d.approach_contact_z_um,raw_to_position(regs['Applied Z'].value,d.settings.z_range_um,d.settings.z_bipolar))
+
+    def test_confirmed_return_does_not_time_out_during_final_fit(self):
+        from concurrent.futures import Future
+        backend=SimulationBackend(AppSettings())
+        backend.connect()
+        e=AdaptiveExperiment(backend,backend.settings)
+        self.addCleanup(e.close)
+        with tempfile.TemporaryDirectory() as folder:
+            e.configure_recording(Path(folder)/'run.csv')
+            e.start(AdaptiveParameters(region_confirmed=True,approve_each=False))
+            e._finish('Budget reached')
+            e._final_fit=Future()
+            with patch.object(e, '_motion_done', return_value=True) as motion:
+                e.tick_samples([])
+                self.assertEqual(e.phase,'final_fit')
+                e._fit_started-=31
+                e.tick_samples([])
+                motion.assert_called_once()
+            self.assertEqual(e.state,ExperimentState.COMPLETE)
+            self.assertIsNone(e.model)
+            self.assertIn('final fit timed out',e.detail)
 
     def test_budget_prevents_first_movement(self):
         backend=SimulationBackend(AppSettings()); backend.connect()
