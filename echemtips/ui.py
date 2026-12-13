@@ -2265,6 +2265,8 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         install_queue(self,self.session_menu)
         from .run_browser import install_sessions
         install_sessions(self)
+        from .monitor import install
+        install(self)
         from .about import install_help_menu
         install_help_menu(self)
         self.poll_timer = QtCore.QTimer(self); self.poll_timer.setInterval(80); self.poll_timer.timeout.connect(self._poll); self.poll_timer.start()
@@ -2898,6 +2900,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         if self.any_experiment_active and QtWidgets.QMessageBox.question(self, "eChemTips", "An experiment is running. Stop it and close?") != QtWidgets.QMessageBox.StandardButton.Yes: event.ignore(); return
         self.emergency_stop()
         self.poll_timer.stop()
+        self.end_monitor()
         if hasattr(self, 'desktop_status'): self.desktop_status.clear()
         if hasattr(self, "operator_workspace"): self.operator_workspace.timer.stop()
         if hasattr(self, "layout_workspace"): self.layout_workspace.save()
