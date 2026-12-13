@@ -27,6 +27,12 @@ def install_sessions(app):
         values.update({key:text.strip()},notes='')
         try: DetailsStore(app.store.path).save(values)
         except OSError as exc: return app.show_error(str(exc))
+        profile=app.pages.loaded.get("Characterize pipette")
+        if key in ("pipette_id","session") and profile and not profile.is_busy:
+            if profile.report["results"]:
+                app.toast("Previous pipette profile kept. Review its ID before measuring again.", "warning")
+                return
+            profile.pipette_id.entry.setText(values.get("pipette_id") or "")
         app.toast('Updated details for future recordings')
     for key,label in [('session','New session'),('sample','Change sample'),('pipette_id','Change pipette')]:
         menu.addAction(label+'…',lambda _,k=key,l=label:_change(k,l))
@@ -206,7 +212,7 @@ def repeat_setup(app,path,name):
     """Read the complete parameter set only for a selected recording."""
     from .setup_transfer import apply_setup
     try:
-        if path.suffix.lower()=='.csv': meta=json.loads(path.with_suffix('.json').read_text())
+        if path.suffix.lower()=='.csv': meta=json.loads(path.with_suffix('.json').read_text(encoding='utf-8'))
         else:
             from .recording_io import _read_header,_library
             with _library().File(path,'r') as f: meta=_read_header(f)[2]

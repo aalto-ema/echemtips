@@ -542,7 +542,9 @@ class PipetteCharacterizationPage(DiagnosticWorkflowPage):
         controls = QtWidgets.QWidget(); left = _vbox(controls)
         setup = Card("Pipette and electrolyte", help_text="The radius estimate uses a conical-pipette approximation and should be reported as an estimate.")
         g = _grid(setup.body)
-        self.pipette_id = add_field(g, Field("Pipette ID", "pipette-001"), 0, 0)
+        from .run_browser import annotations
+        pipette_id = annotations(app).get("pipette_id") or "pipette-001"
+        self.pipette_id = add_field(g, Field("Pipette ID", pipette_id), 0, 0)
         channel_box = QtWidgets.QWidget(); cl = _vbox(channel_box, spacing=5); cl.addWidget(label("Current input", "muted")); self.channel = Choice(FEEDBACK_CHANNELS, "Current 1"); cl.addWidget(self.channel); g.addWidget(channel_box, 0, 1)
         self.conductivity = add_field(g, Field("Conductivity", "1.0", "S/m"), 1, 0); self.half_angle = add_field(g, Field("Pipette half-angle", "10", "°"), 1, 1)
         self.stability_potential = add_field(g, Field("Stability potential E1", "0.1", "V"), 2, 0); self.duration = add_field(g, Field("Stability duration", "10", "s"), 2, 1)
@@ -2818,7 +2820,11 @@ class EChemTipsApp(QtWidgets.QMainWindow):
             settings = getattr(self, "settings", None); should_save = settings is None or settings.auto_save
             if not should_save and isinstance(self, QtWidgets.QWidget): should_save = QtWidgets.QMessageBox.question(self, "Experiment complete", "Save the recorded experiment now?") == QtWidgets.QMessageBox.StandardButton.Yes
             path = self.finish_recording(experiment.params) if should_save else None
-            if not should_save: self.recorder.discard()
+            if not should_save:
+                self.recorder.discard()
+                from .live_overview import restore_layout
+                page = getattr(getattr(self, "pages", None), "loaded", {}).get(MANAGED[key].name)
+                if page: restore_layout(page)
             self.toast(f"Experiment complete · saved {path.name}" if path else "Experiment complete", "success")
         else:
             path = self.finish_recording(experiment.params, status="aborted"); self.toast(f"Experiment stopped · saved {path.name}" if path else "Experiment stopped", "warning")

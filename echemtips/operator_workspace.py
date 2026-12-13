@@ -92,11 +92,14 @@ class OperatorWorkspace(QtCore.QObject):
                     problem = reason or issue
                     if getattr(page, 'combinatorial', False) and not page._recipe_plan:
                         problem = problem or 'Configure the recipe plan first'
-                    if page.state_label.text() in ("Ready","Check setup","Unavailable"):
-                        page.state_label.setText("Check setup" if issue else "Unavailable" if problem else "Ready")
-                        page.state_label.setToolTip(problem)
+                    params = getattr(getattr(page,"setup_ui",None),"baseline_params",None)
+                    warning = "" if problem else self._idle_warning(params)
+                    if page.state_label.text() in ("Ready","Check setup","Unavailable","Check baseline"):
+                        page.state_label.setText("Check setup" if issue else "Unavailable" if problem
+                                                 else "Check baseline" if warning else "Ready")
+                        page.state_label.setToolTip(problem or warning)
                     page.start_button.setEnabled(not problem)
-                    page.start_button.setToolTip(problem or 'Start the configured experiment')
+                    page.start_button.setToolTip(problem or warning or 'Start the configured experiment')
         sample = a._sample
         if sample is not None and sample is not self.last_sample:
             self.last_sample, self.last_update = sample, time.monotonic()
@@ -148,6 +151,18 @@ class OperatorWorkspace(QtCore.QObject):
         elif samples:
             self.recent.extend(samples)
             self.baseline_time = time.monotonic()
+
+    def _idle_warning(self, p):
+        channel = getattr(p, "feedback_channel", None)
+        if channel not in ("Current 1", "Current 2") or not self.recent or time.monotonic()-self.baseline_time > 2:
+            return ""
+        sample = self.recent[-1]
+        threshold = getattr(p,"feedback_threshold_na",getattr(p,"feedback_threshold",None))
+        current = sample.current1_na if channel == "Current 1" else sample.current2_na
+        if (threshold is not None and abs(sample.voltage1_v-p.approach_voltage_v) <= .002
+                and abs(current) >= abs(threshold)):
+            return f"Idle {channel} reached ±{abs(threshold)*1000:g} pA. Check idle baseline under Preset."
+        return ""
 
     def baseline(self, p):
         """Describe only recent idle data at the requested potential."""

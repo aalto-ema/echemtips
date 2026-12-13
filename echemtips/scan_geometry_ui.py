@@ -45,8 +45,12 @@ def edit_geometry(page):
                 anchor = Q.QPushButton("Use commanded XY as " + ("first point" if first else "center"))
                 def apply_xy(checked=False,first=first):
                     """Copy a commanded position into the proposed area."""
+                    try: grid = _geometry()
+                    except ValueError as exc:
+                        summary.setText(str(exc))
+                        return
                     for i,value in enumerate((sample.commanded_x_um,sample.commanded_y_um)):
-                        delta = controls[2+i].value()/2 if first else 0
+                        delta = (grid["xy"[i]+"_end"]-grid["xy"[i]+"_start"])/2 if first else 0
                         controls[i].setValue(value + (-delta if reverse[i].isChecked() else delta))
                 anchor.clicked.connect(apply_xy)
                 layout.addRow(anchor)

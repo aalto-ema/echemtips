@@ -14,6 +14,7 @@ class SetupPanel(QtCore.QObject):
         self.summaries = []
         self.reference = {}
         self.problem = ""
+        self.baseline_params = None
         self.timer = QtCore.QTimer(self, singleShot=True, interval=350)
         self.timer.timeout.connect(self.refresh)
         for card in scroll.widget().findChildren(Card):
@@ -125,11 +126,13 @@ class SetupPanel(QtCore.QObject):
             if hasattr(p,"point_count") and p.point_count>100000: raise ValueError("Check grid size")
 
             errors = p.validate(self.page.app.settings)
+            self.baseline_params = p if not errors else None
             self.problem = errors[0] if errors else ""
             phases, note = preview(p,self.page.app.settings)
             self.preview.setText(errors[0] if errors else note + "\n" + " → ".join(phases))
             self.preview.setToolTip(" → ".join(phases))
         except (ValueError,TypeError,ArithmeticError,IndexError) as exc:
+            self.baseline_params = None
             self.problem = str(exc) or "Check numeric fields"
             self.preview.setText(self.problem)
         self.jump.setVisible(bool(self.problem))

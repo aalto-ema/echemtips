@@ -101,7 +101,7 @@ def attach(page,tabs):
     button.setText('Results…')
     page.results_button=button
     button.hide()
-    page.status.action_layout.insertWidget(page.status.action_layout.count()-1,button)
+    page.status.layout().itemAt(0).layout().addWidget(button)
     button.clicked.connect(lambda:_results(page))
 
 
@@ -137,7 +137,13 @@ def finished(app,name,path,status):
     page.result_text=' · '.join(parts)
     page.results_button.setToolTip(page.result_text)
     page.results_button.show()
+    restore_layout(page)
+
+
+def restore_layout(page):
+    """Undo an automatic layout switch even when the operator discards the data."""
     if getattr(page,'auto_hidden',False) and page.setup_toggle.isChecked(): page.setup_toggle.click()
+    page.auto_hidden=False
     if hasattr(page,'previous_tab'):
         tabs=page.body.findChild(Q.QTabWidget)
         if tabs.currentWidget()==page.overview: tabs.setCurrentIndex(page.previous_tab)
