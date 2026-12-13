@@ -26,6 +26,19 @@ class AnalysisSessionTests(unittest.TestCase):
         self.assertFalse(window.loading)
         self.assertIsNotNone(window.dataset)
 
+    def test_report_menu_actions(self):
+        """Each Export action should start its own report workflow."""
+        window = AnalysisWindow()
+        self.addCleanup(window.close)
+        menu = next(a.menu() for a in window.menuBar().actions() if a.text() == "Export")
+        actions = {a.text(): a for a in menu.actions()}
+        for title, mode in (("PDF report, figures and tables…", "single"),
+                            ("Save reusable analysis recipe…", "save"),
+                            ("Batch reports from recipe…", "batch")):
+            with self.subTest(title=title), patch.object(window.reports, "_start") as start:
+                actions[title].trigger()
+                start.assert_called_once_with(mode)
+
     def test_acquired_selection_and_status(self):
         import json
         with tempfile.TemporaryDirectory() as folder:

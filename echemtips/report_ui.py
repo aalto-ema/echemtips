@@ -94,7 +94,7 @@ class Reports(C.QObject):
         self.job=None
         for action,title in [('single','PDF report, figures and tables…'),('save','Save reusable analysis recipe…'),
                              ('batch','Batch reports from recipe…')]:
-            menu.addAction(title,lambda _,mode=action:self._start(mode))
+            menu.addAction(title, lambda checked=False, mode=action: self._start(mode))
 
     def _start(self,mode):
         if self.job is not None:

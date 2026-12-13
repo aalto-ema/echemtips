@@ -35,10 +35,11 @@ def install_sessions(app):
             profile.pipette_id.entry.setText(values.get("pipette_id") or "")
         app.toast('Updated details for future recordings')
     for key,label in [('session','New session'),('sample','Change sample'),('pipette_id','Change pipette')]:
-        menu.addAction(label+'…',lambda _,k=key,l=label:_change(k,l))
+        menu.addAction(label + '…', lambda checked=False, k=key, l=label: _change(k, l))
     menu.addSeparator()
     for title,key in [('Recording browser / repeat…',''),('Open session in Analysis…','session'),('Pipette history…','pipette_id')]:
-        menu.addAction(title,lambda _,k=key:Browser(app,app.settings.save_directory,True,k).exec())
+        menu.addAction(title, lambda checked=False, k=key:
+                       Browser(app, app.settings.save_directory, True, k).exec())
 
 
 def _index(folder):

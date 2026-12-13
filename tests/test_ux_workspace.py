@@ -34,6 +34,29 @@ class WorkspaceTests(unittest.TestCase):
         self.env.stop()
         self.temp.cleanup()
 
+    def test_session_menu_changes_details_and_opens_filtered_browsers(self):
+        """Trigger the actual menu actions, including Qt's zero-argument callback path."""
+        from echemtips.run_browser import annotations
+        actions = {a.text(): a for a in self.w.session_menu.actions()}
+        for title, field, value in (("New session", "session", "Trial"),
+                                    ("Change sample", "sample", "Gold"),
+                                    ("Change pipette", "pipette_id", "P7")):
+            with self.subTest(title=title), patch("PySide6.QtWidgets.QInputDialog.getText",
+                                                 return_value=(value, True)) as prompt:
+                actions[title + "…"].trigger()
+                prompt.assert_called_once()
+                self.assertEqual(prompt.call_args.args[1], title)
+                self.assertEqual(annotations(self.w)[field], value)
+        with patch("PySide6.QtWidgets.QInputDialog.getText", return_value=("", False)):
+            actions["Change sample…"].trigger()
+            self.assertEqual(annotations(self.w)["sample"], "Gold")
+        for title, key in (("Recording browser / repeat…", ""), ("Open session in Analysis…", "session"),
+                           ("Pipette history…", "pipette_id")):
+            with self.subTest(title=title), patch("echemtips.run_browser.Browser") as browser:
+                actions[title].trigger()
+                browser.assert_called_once_with(self.w, self.w.settings.save_directory, True, key)
+                browser.return_value.exec.assert_called_once_with()
+
     def test_readiness_and_recovery(self):
         """Connected recovery-required targets cannot start an experiment."""
         x = self.w.operator_workspace
