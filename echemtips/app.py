@@ -27,17 +27,7 @@ def _smoke_test(app: EChemTipsApp) -> None:
     # open hardware. Replace only the runtime backend; do not write settings.
     app.settings = AppSettings(mode="Simulation")
     app.backend = SimulationBackend(app.settings)
-    app.experiment = ApproachCVExperiment(app.backend, app.settings)
-    app.scan_experiment = ScanHoppingCVExperiment(app.backend, app.settings)
-    app.cv_experiment = CVExperiment(app.backend, app.settings)
-    app.approach_experiment = ApproachExperiment(app.backend, app.settings)
-    app.approach_it_experiment = ApproachITExperiment(app.backend, app.settings)
-    app.scan_it_experiment = ScanHoppingITExperiment(app.backend, app.settings)
-    app.experiments = {
-        "approach_cv": app.experiment, "scan_cv": app.scan_experiment,
-        "cv": app.cv_experiment, "approach": app.approach_experiment,
-        "approach_it": app.approach_it_experiment, "scan_it": app.scan_it_experiment,
-    }
+    app._make_experiments()
     app._last_experiment_state = app.experiment.state
     app.backend.connect()
     app._set_connection_ui(True)

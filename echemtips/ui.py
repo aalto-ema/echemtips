@@ -1006,6 +1006,12 @@ class ManagedExperimentPage(BasePage):
         self.layout().itemAt(0).layout().addWidget(self.expand_plots)
         self._plots_dialog = None
 
+    def on_samples(self, samples):
+        """Entry point for direct simulator tests and manual batch delivery."""
+        from .supervision import advance
+        batch = advance(self.experiment_key,self.experiment,samples)
+        if batch is not None: self.render_batch(samples,batch)
+
     def _toggle_setup(self) -> None:
         controls = getattr(self, "setup_panel", self.body.layout().itemAt(0).widget())
         controls.setVisible(not self.setup_toggle.isChecked())
@@ -1246,10 +1252,8 @@ class StandaloneCVPage(ManagedExperimentPage):
         except (ValueError, BackendError, RuntimeError, OSError) as exc:
             self.app.show_error(str(exc))
 
-    def on_samples(self, samples: list[Sample]) -> None:
+    def render_batch(self, samples, batch) -> None:
         """Advance standalone CV and append time/CV points from the batch."""
-        if not self.experiment.active:
-            return
         for sample in samples:
             self.voltage_plot.append(sample.elapsed_s, sample.voltage1_v, redraw=False)
             self.current_plot.append(sample.elapsed_s, sample.current1_na, redraw=False)
@@ -1257,7 +1261,7 @@ class StandaloneCVPage(ManagedExperimentPage):
         if samples:
             for plot in (self.voltage_plot, self.current_plot, self.cv_plot):
                 plot.request_redraw()
-        self._show_update(self.experiment.tick_samples(samples))
+        self._show_update(batch.update)
 
 
 class StandaloneApproachPage(ManagedExperimentPage):
@@ -1340,24 +1344,18 @@ class StandaloneApproachPage(ManagedExperimentPage):
         except (ValueError, BackendError, RuntimeError, OSError) as exc:
             self.app.show_error(str(exc))
 
-    def on_samples(self, samples: list[Sample]) -> None:
+    def render_batch(self, samples, batch) -> None:
         """Advance standalone approach and render traces/approach curves."""
-        if not self.experiment.active:
-            return
-        update = None
-        for sample in samples:
-            stage = self.app.backend.hardware_program_context(sample.line_number)[1] if self.experiment._hardware else ("approach" if self.experiment.state == ExperimentState.APPROACHING else "")
+        for sample, (_,stage) in zip(samples,batch.stages):
             self.z_plot.append(sample.elapsed_s, sample.z_um, redraw=False)
             current = _feedback_current(sample, self.experiment.params.feedback_channel)
             self.current_plot.append(sample.elapsed_s, current, redraw=False)
             if stage == "approach":
                 self.approach_curve.append(sample.z_um, current, redraw=False)
                 self.approach_history.append_timed(sample.elapsed_s, sample.z_um, current, redraw=False)
-            if not self.experiment._hardware: update = self.experiment.tick_samples([sample])
-        if self.experiment._hardware: update = self.experiment.tick_samples(samples)
         if samples:
             self.z_plot.request_redraw(); self.current_plot.request_redraw(); self.approach_curve.request_redraw(); self.approach_history.request_redraw()
-        self._show_update(update)
+        self._show_update(batch.update)
 
 
 class ApproachCVPage(ManagedExperimentPage):
@@ -1502,22 +1500,20 @@ class ApproachCVPage(ManagedExperimentPage):
         """Forward one sample through the batch-aware Approach + CV handler."""
         self.on_samples([sample])
 
-    def on_samples(self, samples: list[Sample]) -> None:
+    def render_batch(self, samples, batch) -> None:
         """Advance stages and route samples to trace, CV, and approach plots."""
         experiment = self.experiment
-        if not samples or not experiment.active: return
-        hardware = experiment._hardware_sequence; update = None; cv_changed = False
-        for sample in samples:
-            state_before = experiment.state
+        hardware = experiment._hardware_sequence
+        cv_changed = False
+        for sample,(state_before,stage) in zip(samples,batch.stages):
             self.z_plot.append(sample.elapsed_s, sample.z_um, redraw=False)
             current = _feedback_current(sample, experiment.params.feedback_channel)
             self.current_plot.append(sample.elapsed_s, current, redraw=False)
-            stage = self.app.backend.hardware_approach_context(sample.line_number) if hardware else ("cv" if state_before == ExperimentState.CV else "")
             if stage == "approach" or (not hardware and state_before == ExperimentState.APPROACHING):
                 self.approach_curve.append(sample.z_um, current, redraw=False)
                 self.approach_history.append_timed(sample.elapsed_s, sample.z_um, current, redraw=False)
             if self.rate_series:
-                rate_index = experiment.tag_cv_sample(sample)
+                rate_index = sample.cv_rate_index
                 if rate_index >= 0:
                     sample.cv_rate_index = rate_index
                     if rate_index != self._display_rate:
@@ -1529,11 +1525,9 @@ class ApproachCVPage(ManagedExperimentPage):
             if self.rate_series and not hardware: is_cv_sample = sample.cv_rate_index >= 0 and sample.measurement_phase not in (1,3)
             if is_cv_sample:
                 self.cv_plot.append(sample.voltage1_v, sample.current1_na, redraw=False); cv_changed = True
-        # Advance once after handling the already-acquired batch.
-        if experiment.active: update = experiment.tick(samples[-1])
         self.z_plot.request_redraw(); self.current_plot.request_redraw(); self.approach_curve.request_redraw(); self.approach_history.request_redraw()
         if cv_changed: self.cv_plot.request_redraw()
-        self._show_update(update)
+        self._show_update(batch.update)
 
 
 class ApproachCVSeriesPage(ApproachCVPage):
@@ -1623,29 +1617,21 @@ class ApproachITPage(ManagedExperimentPage):
             self._it_t0 = None; self.app.toast("Approach + I–t started", "success")
         except (ValueError, BackendError, RuntimeError, OSError) as exc: self.app.show_error(str(exc))
 
-    def on_samples(self, samples: list[Sample]) -> None:
+    def render_batch(self, samples, batch) -> None:
         """Advance stages and route samples to traces, I–t, and approach plots."""
         experiment = self.experiment
-        if not experiment.active: return
-        update = None
-        for sample in samples:
+        for sample,(_,stage) in zip(samples,batch.stages):
             current = _feedback_current(sample, experiment.params.feedback_channel)
             self.z_plot.append(sample.elapsed_s, sample.z_um, redraw=False); self.current_plot.append(sample.elapsed_s, current, redraw=False)
-            state_before = experiment.state
-            if experiment._hardware: stage = self.app.backend.hardware_program_context(sample.line_number)[1]
-            else:
-                was_it = experiment.state == ExperimentState.IT; update = experiment.tick_samples([sample]); stage = "it" if was_it or experiment.state == ExperimentState.IT else ""
-            if stage == "approach" or (not experiment._hardware and state_before == ExperimentState.APPROACHING):
+            if stage == "approach":
                 self.approach_curve.append(sample.z_um, current, redraw=False)
                 self.approach_history.append_timed(sample.elapsed_s, sample.z_um, current, redraw=False)
             if stage.startswith("it") and sample.measurement_phase not in (1,3):
                 self._it_t0 = sample.elapsed_s if self._it_t0 is None else self._it_t0; elapsed = sample.elapsed_s - self._it_t0
                 self.voltage_plot.append(elapsed, sample.voltage1_v, redraw=False); self.it_plot.append(elapsed, sample.current1_na, redraw=False)
-        if experiment._hardware: update = experiment.tick_samples(samples)
-        elif not samples: update = experiment.tick_samples([])
         if samples:
             for plot in (self.z_plot, self.current_plot, self.voltage_plot, self.it_plot, self.approach_curve, self.approach_history): plot.request_redraw()
-        self._show_update(update)
+        self._show_update(batch.update)
 
 
 class ScanHoppingCVPage(ManagedExperimentPage):
@@ -1762,30 +1748,14 @@ class ScanHoppingCVPage(ManagedExperimentPage):
             self._cv_point = -1; self.app.toast(f"Scan started · {params.point_count} hops", "success")
         except (ValueError, BackendError, RuntimeError, OSError) as exc: self.app.show_error(str(exc))
 
-    def on_samples(self, samples: list[Sample]) -> None:
+    def render_batch(self, samples, batch) -> None:
         """Advance/tag scan data and refresh traces, latest CV, and maps."""
-        experiment = self.experiment; hardware = experiment._hardware
-        if not experiment.active or not samples: return
-        point_before = experiment.point_index
-        if hardware:
-            update = experiment.tick_samples(samples)
-        else:
-            # One simulator acquisition drain was measured before this UI
-            # update. Tag it at the current pixel and advance the simulated
-            # waveform only from its newest measurement.
-            for sample in samples: experiment._tag(sample, point_before)
-            state_before = experiment.state
-            update = experiment.tick_samples([samples[-1]])
+        experiment = self.experiment
         cv_changed = False
-        for sample in samples:
+        for sample,(point_index,stage) in zip(samples,batch.stages):
             current = _feedback_current(sample, experiment.params.feedback_channel)
             elapsed = self.elapsed_from_start(sample)
             self.z_plot.append(elapsed, sample.z_um, redraw=False); self.current_plot.append(elapsed, current, redraw=False)
-            if hardware:
-                point_index, stage = self.app.backend.hardware_scan_context(sample.line_number)
-            else:
-                point_index, stage = point_before, ("cv" if state_before == ExperimentState.CV and sample is samples[-1] else "")
-                if state_before == ExperimentState.APPROACHING: stage = "approach"
             if stage == "approach" and point_index >= 0:
                 if point_index != self._approach_point:
                     if self.approach_history.x_values:
@@ -1801,7 +1771,7 @@ class ScanHoppingCVPage(ManagedExperimentPage):
         if samples: self.z_plot.request_redraw(); self.current_plot.request_redraw(); self.approach_curve.request_redraw(); self.approach_history.request_redraw()
         if cv_changed: self.cv_plot.request_redraw()
         self._refresh_maps()
-        self._show_update(update)
+        self._show_update(batch.update)
 
 
 class ScanHoppingITPage(ManagedExperimentPage):
@@ -1909,20 +1879,13 @@ class ScanHoppingITPage(ManagedExperimentPage):
             self.app.toast("Hopping I–t scan started", "success")
         except (ValueError, BackendError, RuntimeError, OSError) as exc: self.app.show_error(str(exc))
 
-    def on_samples(self, samples: list[Sample]) -> None:
+    def render_batch(self, samples, batch) -> None:
         """Advance/tag scan data and refresh traces, latest I–t, and maps."""
         experiment = self.experiment
-        if not experiment.active: return
-        update = experiment.tick_samples(samples) if experiment._hardware else None
-        for sample in samples:
+        for sample,(point,stage) in zip(samples,batch.stages):
             current = _feedback_current(sample, experiment.params.feedback_channel)
             elapsed = self.elapsed_from_start(sample)
             self.z_plot.append(elapsed, sample.z_um, redraw=False); self.current_plot.append(elapsed, current, redraw=False)
-            state_before = experiment.state
-            if experiment._hardware: point, stage = self.app.backend.hardware_program_context(sample.line_number)
-            else:
-                point_before = experiment.point_index; was_it = experiment.state == ExperimentState.IT; update = experiment.tick_samples([sample])
-                point, stage = (sample.scan_pixel if sample.scan_pixel >= 0 else point_before), ("it" if was_it or experiment.state == ExperimentState.IT else "approach" if state_before == ExperimentState.APPROACHING else "")
             if stage == "approach" and point >= 0:
                 if point != self._approach_point:
                     if self.approach_history.x_values:
@@ -1937,7 +1900,7 @@ class ScanHoppingITPage(ManagedExperimentPage):
         if samples:
             for plot in (self.z_plot, self.current_plot, self.voltage_plot, self.it_plot, self.approach_curve, self.approach_history): plot.request_redraw()
         self._refresh_maps()
-        self._show_update(update)
+        self._show_update(batch.update)
 
 
 class MovePiezoPage(BasePage):
@@ -2222,6 +2185,42 @@ class CombinatorialITPage(ScanHoppingITPage):
     combinatorial = True
 
 
+from collections.abc import Mapping
+
+
+class PageCatalog(Mapping):
+    """Indexing opens a page. Polling only observes already mounted views."""
+    def __init__(self, app):
+        self.app = app
+        self.entries = {e.name:e for e in EXPERIMENTS}
+        self.loaded = {}
+
+    def __len__(self):
+        return len(self.entries)
+
+    def __iter__(self):
+        return iter(self.entries)
+
+    def __contains__(self, key):
+        return key in self.entries
+
+    def __getitem__(self, name):
+        if name not in self.loaded:
+            app = self.app
+            page = globals()[self.entries[name].page_factory](app)
+            self.loaded[name] = page
+            app.stack.addWidget(page)
+            if hasattr(app,"layout_workspace"):
+                app.layout_workspace.attach(name,page)
+                app._apply_display_settings(page)
+                from .optional_setup import OptionalSetup
+                for editor in page.findChildren(OptionalSetup):
+                    app.poll_timer.timeout.connect(editor._lock_during_run)
+                app._sync_action_states()
+                app.operator_workspace.refresh()
+        return self.loaded[name]
+
+
 class EChemTipsApp(QtWidgets.QMainWindow):
     """Top-level owner of backend, acquisition, experiments, recorder, and pages."""
     PAGE_NAMES = tuple(entry.name for entry in EXPERIMENTS)
@@ -2364,8 +2363,9 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         self._sync_status_bar()
 
     def _build_pages(self) -> None:
-        self.pages: dict[str, BasePage] = {entry.name: globals()[entry.page_factory](self) for entry in EXPERIMENTS}
-        for page in self.pages.values(): self.stack.addWidget(page)
+        self.pages = PageCatalog(self)
+        for name in ("Watch current","Watch position","Move piezo"):
+            self.pages[name]
 
     def show_page(self, name: str) -> None:
         """Select a known page and synchronize its navigation button."""
@@ -2414,7 +2414,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
             experiment = self.experiments.get(entry.experiment_key)
             if experiment is not None and experiment.active:
                 return entry.name
-            page = self.pages.get(entry.name)
+            page = self.pages.loaded.get(entry.name)
             if getattr(page, "is_busy", False):
                 return entry.name
         if self.recorder.active:
@@ -2464,7 +2464,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         """Return whether any method or diagnostic currently owns the device."""
         experiments_active = any(experiment.active for experiment in EChemTipsApp._experiments_for(self).values())
         diagnostics_active = hasattr(self, "pages") and any(
-            getattr(self.pages.get(name), "is_busy", False) for name in ("Preflight", "Characterize pipette")
+            getattr(getattr(self.pages,"loaded",self.pages).get(name), "is_busy", False) for name in ("Preflight", "Characterize pipette")
         )
         return experiments_active or diagnostics_active
 
@@ -2487,7 +2487,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         """Connect with startup authorization or safely disconnect all owners."""
         if self.backend.connected:
             for page_name in ("Preflight", "Characterize pipette"):
-                page = self.pages.get(page_name)
+                page = self.pages.loaded.get(page_name)
                 if isinstance(page, DiagnosticWorkflowPage) and page.is_busy: page.stop()
             for key, experiment in self.experiments.items():
                 if experiment.active: self.stop_experiment(key)
@@ -2529,7 +2529,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         self.connect_button.setText("Disconnect" if connected else "Connect"); caps = self.backend.capabilities; self.pause_button.setEnabled(connected and caps.pause_resume); self.resume_button.setEnabled(connected and caps.pause_resume); self.next_waypoint_button.setEnabled(connected and caps.end_current_waypoint)
         if not connected and hasattr(self, "pages"):
             for page_name in ("Watch current", "Watch position"):
-                watch = self.pages.get(page_name)
+                watch = self.pages.loaded.get(page_name)
                 if isinstance(watch, (WatchPage, WatchPositionPage)): watch.set_live_view(False)
             self.instrument_readout.clear()
         self._sync_action_states()
@@ -2547,13 +2547,14 @@ class EChemTipsApp(QtWidgets.QMainWindow):
             watch.live_button.setEnabled(connected and not self.any_experiment_active)
         workspace = getattr(self,"operator_workspace",None)
         for key,entry in MANAGED.items():
-            page = self.pages[entry.name]
+            page = self.pages.loaded.get(entry.name)
+            if page is None: continue
             ready = not workspace.reason() if workspace else connected and not self.any_experiment_active and not self.recorder.active
             page.start_button.setEnabled(ready and not getattr(getattr(page,"setup_ui",None),"problem","") and (not getattr(page,"combinatorial",False) or bool(page._recipe_plan)))
             page.stop_button.setEnabled(self.experiments[key].active)
-        diagnostic_busy = any(getattr(self.pages.get(name), "is_busy", False) for name in ("Preflight", "Characterize pipette"))
+        diagnostic_busy = any(getattr(getattr(self.pages,"loaded",self.pages).get(name), "is_busy", False) for name in ("Preflight", "Characterize pipette"))
         for name in ("Preflight", "Characterize pipette"):
-            page = self.pages[name]
+            page = self.pages.loaded.get(name)
             if isinstance(page, DiagnosticWorkflowPage): page.sync_actions(connected, diagnostic_busy and not page.is_busy)
 
     def apply_settings(self, settings: AppSettings, *, persist: bool = True) -> None:
@@ -2580,23 +2581,24 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         if persist: self.store.save(settings)
         self.settings = settings; self.backend = create_backend(settings, self.driver_module); self._make_experiments()
         for page_name in ("Preflight", "Characterize pipette"):
-            page = self.pages.get(page_name)
+            page = self.pages.loaded.get(page_name)
             if isinstance(page, DiagnosticWorkflowPage): page._cv_runner = CVExperiment(self.backend, self.settings)
         self._apply_display_settings()
         self.mode_badge.setText(settings.mode.upper()); self._set_connection_ui(False)
         if was_connected: self.toast("Settings applied; reconnect to use the new backend", "warning")
 
-    def _apply_display_settings(self) -> None:
+    def _apply_display_settings(self, page=None) -> None:
         settings = self.settings
-        self.setStyleSheet(application_stylesheet(settings.font_size_pt))
+        root = page if page is not None else self
+        if page is None: self.setStyleSheet(application_stylesheet(settings.font_size_pt))
         font = QtGui.QFont(); font.setPointSizeF(settings.font_size_pt)
         sidebar = self.findChild(QtWidgets.QFrame, "sidebar")
         sidebar.setFixedWidth(84 if sidebar.property('compact') else max(225, max(nav.sizeHint().width() for name, nav in self.nav_buttons.items() if name in self.favorites or name in ANCHORED) + 28))
-        for area in self.findChildren(QtWidgets.QScrollArea):
+        for area in root.findChildren(QtWidgets.QScrollArea):
             area.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded if settings.font_size_pt > 10 else QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         monitors = {plot for key in ("Watch current", "Watch position") for plot in self.pages[key].findChildren(Plot)}
-        for plot in self.findChildren(Plot):
+        for plot in root.findChildren(Plot):
             plot.max_points = max(250, settings.display_max_points)
             plot.buffer.max_points = plot.max_points
             if isinstance(plot, TimedXYPlot):
@@ -2607,7 +2609,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
                 if plot.rolling_window_s is None:
                     plot.buffer.compact()
             plot.set_display_style(settings.current_display_unit, settings.font_size_pt, settings.trace_width_px)
-        for diagram in self.findChildren(ProgramDiagram):
+        for diagram in root.findChildren(ProgramDiagram):
             diagram.font_size_pt = settings.font_size_pt
             diagram.setFixedHeight(round(180 * max(1, settings.font_size_pt / 10)))
             pen = QtGui.QPen(diagram.curve.opts["pen"]); pen.setWidthF(settings.trace_width_px); diagram.curve.setPen(pen)
@@ -2617,7 +2619,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
             for item in diagram.labels:
                 item.setFont(font)
             diagram._fit_annotations()
-        for heatmap in self.findChildren(Heatmap):
+        for heatmap in root.findChildren(Heatmap):
             is_current = heatmap.base_unit == "nA"
             heatmap.colormap_name = settings.map_current_colormap if is_current else settings.map_z_colormap
             heatmap.current_display_unit = settings.current_display_unit
@@ -2633,7 +2635,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
                              x_values=heatmap.x_values, y_values=heatmap.y_values,
                              view_mode=settings.map_view_mode,
                              footprint_diameter_um=settings.map_footprint_diameter_um)
-        for text in self.findChildren(QtWidgets.QLabel):
+        for text in root.findChildren(QtWidgets.QLabel):
             for prefix, window in (("Current history", settings.monitor_window_s), ("Position history", settings.monitor_window_s), ("Approach history", settings.experiment_window_s)):
                 if text.text().startswith(prefix + " ·"):
                     text.setText(f"{prefix} · {window:g} s")
@@ -2759,47 +2761,26 @@ class EChemTipsApp(QtWidgets.QMainWindow):
 
     def _consume_acquired(self, samples: list[Sample], *, finalize: bool = True) -> None:
         if hasattr(self, "operator_workspace"): self.operator_workspace.observe(samples)
-        for name in ("Adaptive hopping + CV / LSV", "Adaptive hopping + I-t", "Scan hopping + CV", "Scan hopping + I-t", "Combinatorial scan + CV / LSV", "Combinatorial scan + I-t"):
-            page = self.pages.get(name)
-            if page is not None: page.on_samples(samples)
+        from .supervision import advance
+        for key, experiment in EChemTipsApp._experiments_for(self).items():
+            page = getattr(self.pages,"loaded",self.pages).get(MANAGED[key].name)
+            if page is not None and not hasattr(page,"render_batch"):
+                page.on_samples(samples)
+                continue
+            if not experiment.active: continue
+            batch = advance(key,experiment,samples,getattr(self,"_sample",None))
+            if batch is not None and page is not None:
+                page.render_batch(samples,batch)
         if samples:
             self._sample = samples[-1]
-            readout = getattr(self, "instrument_readout", None)
-            if readout is not None:
-                readout.set_sample(self._sample)
-            for name, page in self.pages.items():
-                if name in {"Adaptive hopping + CV / LSV", "Adaptive hopping + I-t", "Scan hopping + CV", "Scan hopping + I-t", "Combinatorial scan + CV / LSV", "Combinatorial scan + I-t"}: continue
-                if name in {"Watch current", "Watch position"} and not page.live_enabled: continue
+            readout = getattr(self,"instrument_readout",None)
+            if readout is not None: readout.set_sample(self._sample)
+            for name,page in getattr(self.pages,"loaded",self.pages).items():
+                if getattr(page,"experiment_key","") or name in {entry.name for entry in MANAGED.values()}: continue
+                if name in {"Watch current","Watch position"} and not page.live_enabled: continue
                 page.on_samples(samples)
-        else:
-            for name in ("CV", "Approach", "Approach + I-t"):
-                page = self.pages.get(name)
-                if page is not None: page.on_samples([])
-            if self.experiment.active and self.backend.hardware_approach_cv_required and self._sample is not None: self.pages["Approach + CV"].poll_status(self._sample)
-            series = EChemTipsApp._experiments_for(self).get("approach_cv_series")
-            if series is not None and series.active and self.backend.hardware_approach_cv_required and self._sample is not None:
-                self.pages["Approach + CV scan-rate series"].poll_status(self._sample)
-        # Final drains can arrive after the experiment becomes inactive. Keep
-        # their marker tags too, so no tail samples leak into analysis plots.
-        if self.recorder.active and self.recorder.name in {"Scan Hopping CV", "Scan Hopping IT", "Combinatorial Scan Hopping CV", "Combinatorial Scan Hopping IT"}:
-            scan_cv = self.recorder.name.endswith("Scan Hopping CV")
-            prefix = "combinatorial_" if self.recorder.name.startswith("Combinatorial") else "scan_"
-            experiment = EChemTipsApp._experiments_for(self)[prefix + ("cv" if scan_cv else "it")]
-            for sample in samples:
-                if sample.scan_pixel != -1:
-                    continue
-                if experiment._hardware:
-                    context = self.backend.hardware_scan_context if scan_cv else self.backend.hardware_program_context
-                    point = context(sample.line_number)[0]
-                else:
-                    point = min(experiment.point_index, len(experiment._grid) - 1)
-                if 0 <= point < len(experiment._grid):
-                    experiment._tag(sample, point)
-        if self.recorder.active and self.recorder.name == "Approach + CV scan-rate series" and self.backend.hardware_approach_cv_required:
-            for sample in samples:
-                context = self.backend.hardware_approach_context(sample.line_number)
-                if context.startswith("cv:"):
-                    sample.cv_rate_index = int(context.split(":")[1])
+        from .supervision import tag_tail
+        tag_tail(self.recorder, EChemTipsApp._experiments_for(self), self.backend, samples)
         if isinstance(self.recorder, BackgroundRecorder):
             self.recorder.submit(samples)
         else:
@@ -2911,7 +2892,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         if hasattr(self, "layout_workspace"): self.layout_workspace.save()
         # Qt can deliver late layout events while destroying graphics labels.
         # Release observers before their viewports and plots are torn down.
-        for page in self.pages.values():
+        for page in self.pages.loaded.values():
             setup = getattr(page, "setup_ui", None)
             if setup is not None:
                 setup.scroll.viewport().removeEventFilter(setup)

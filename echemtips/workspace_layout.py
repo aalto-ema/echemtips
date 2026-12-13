@@ -115,69 +115,73 @@ class LayoutWorkspace(QtCore.QObject):
             sidebar.setFixedWidth(84 if enabled else max(225,max(w.sizeHint().width() for w in app.nav_buttons.values())+28))
         self.compact.toggled.connect(_compact)
         self.compact.setChecked(self.store.value("compact",False,type=bool))
-        for name, page in app.pages.items():
-            if not getattr(page, 'experiment_key', ''): continue
-            root = page.body.layout()
-            if root.count() == 2:
-                setup, plots = root.takeAt(0).widget(), root.takeAt(0).widget()
-                page.setup_panel = setup
-                if isinstance(setup,Q.QScrollArea):
-                    from .setup_ui import SetupPanel
-                    page.setup_ui = SetupPanel(page,setup)
-                setup.setMaximumWidth(16777215)
-                split = Q.QSplitter(); split.setChildrenCollapsible(False)
-                split.addWidget(setup); split.addWidget(plots); split.setStretchFactor(1, 1)
-                root.addWidget(split); self.splitters[name] = split
-                sizes = self.store.value(name + '/sizes')
-                split.setSizes([int(x) for x in sizes] if sizes else [400, 650])
-            if hasattr(page, 'parameters'):
-                menu_button = Q.QToolButton(); menu_button.setText('Preset…'); menu = Q.QMenu(menu_button)
-                def _reuse(checked=False, p=page):
-                    saved = getattr(p,"_last_form",None)
-                    if app.any_experiment_active or not saved:
-                        return app.toast("Run this experiment once before restoring its setup.", "warning")
-                    if saved[0] != app.settings.polarity_convention:
-                        return app.show_error("The previous run used a different polarity convention.")
-                    restore_form(p,deepcopy(saved[1]))
-                    if hasattr(p,"setup_ui"): p.setup_ui.remember()
-                    app.toast("Last setup restored. Review the parameters before starting.")
-                menu.addAction("Restore last run settings",_reuse)
-                if name != "CV":
-                    def check_baseline(checked=False, p=page):
-                        try: text = app.operator_workspace.baseline(p.parameters())
-                        except ValueError as exc: text = str(exc)
-                        Q.QMessageBox.information(p,"Idle baseline · last five seconds",text)
-                    menu.addAction("Check idle baseline…",check_baseline)
-                menu.addAction('Save preset…', lambda checked=False, p=page: preset(p, True))
-                menu.addAction('Load preset…', lambda checked=False, p=page: preset(p, False))
-                if hasattr(page, 'x_points'):
-                    from .scan_geometry_ui import edit_geometry
-                    geometry = Q.QPushButton("Center, size and hop spacing…")
-                    geometry.clicked.connect(lambda checked=False,p=page: edit_geometry(p))
-                    setup.widget().layout().insertWidget(1,geometry)
-                    menu.addAction('Set scan center / size / spacing…', lambda checked=False, p=page: edit_geometry(p))
-                menu_button.setMenu(menu); menu_button.setPopupMode(Q.QToolButton.ToolButtonPopupMode.InstantPopup)
-                page.layout().itemAt(0).layout().addWidget(menu_button)
-            tabs = page.body.findChild(Q.QTabWidget)
-            if tabs:
-                for index in range(tabs.count()):
-                    panel = tabs.widget(index)
-                    if tabs.tabText(index) != 'Maps' or not hasattr(panel, '_cards'): continue
-                    selector = Q.QComboBox(); selector.addItems(['Both maps', 'Contact Z only', 'Current only'])
-                    selector.setToolTip('Choose one large map or compare both')
-                    tabs.setCornerWidget(selector)
-                    def choose(value, panel=panel):
-                        """Change map visibility without clearing acquired results."""
-                        for n, card in enumerate(panel._cards): card.setVisible(value == 0 or n == value - 1)
-                        panel._reflow()
-                    selector.currentIndexChanged.connect(choose)
-                    tabs.currentChanged.connect(lambda value, selector=selector, index=index: selector.setVisible(value == index))
-                    selector.setVisible(tabs.currentIndex() == index)
-                tabs.setCurrentIndex(int(self.store.value(name + '/tab', 0)))
-            if hasattr(page, 'setup_toggle') and self.store.value(name + '/setup_hidden', False, type=bool): page.setup_toggle.click()
+        for name,page in app.pages.loaded.items():
+            self.attach(name,page)
         geometry = self.store.value('geometry')
         if geometry: app.restoreGeometry(geometry)
 
+    def attach(self,name,page):
+        """Install setup controls and restore layout once per opened experiment."""
+        if not getattr(page,"experiment_key",""): return
+        app = self.app
+        root = page.body.layout()
+        if root.count() == 2:
+            setup, plots = root.takeAt(0).widget(), root.takeAt(0).widget()
+            page.setup_panel = setup
+            if isinstance(setup,Q.QScrollArea):
+                from .setup_ui import SetupPanel
+                page.setup_ui = SetupPanel(page,setup)
+            setup.setMaximumWidth(16777215)
+            split = Q.QSplitter(); split.setChildrenCollapsible(False)
+            split.addWidget(setup); split.addWidget(plots); split.setStretchFactor(1, 1)
+            root.addWidget(split); self.splitters[name] = split
+            sizes = self.store.value(name + '/sizes')
+            split.setSizes([int(x) for x in sizes] if sizes else [400, 650])
+        if hasattr(page, 'parameters'):
+            menu_button = Q.QToolButton(); menu_button.setText('Preset…'); menu = Q.QMenu(menu_button)
+            def _reuse(checked=False, p=page):
+                saved = getattr(p,"_last_form",None)
+                if app.any_experiment_active or not saved:
+                    return app.toast("Run this experiment once before restoring its setup.", "warning")
+                if saved[0] != app.settings.polarity_convention:
+                    return app.show_error("The previous run used a different polarity convention.")
+                restore_form(p,deepcopy(saved[1]))
+                if hasattr(p,"setup_ui"): p.setup_ui.remember()
+                app.toast("Last setup restored. Review the parameters before starting.")
+            menu.addAction("Restore last run settings",_reuse)
+            if name != "CV":
+                def check_baseline(checked=False, p=page):
+                    try: text = app.operator_workspace.baseline(p.parameters())
+                    except ValueError as exc: text = str(exc)
+                    Q.QMessageBox.information(p,"Idle baseline · last five seconds",text)
+                menu.addAction("Check idle baseline…",check_baseline)
+            menu.addAction('Save preset…', lambda checked=False, p=page: preset(p, True))
+            menu.addAction('Load preset…', lambda checked=False, p=page: preset(p, False))
+            if hasattr(page, 'x_points'):
+                from .scan_geometry_ui import edit_geometry
+                geometry = Q.QPushButton("Center, size and hop spacing…")
+                geometry.clicked.connect(lambda checked=False,p=page: edit_geometry(p))
+                setup.widget().layout().insertWidget(1,geometry)
+                menu.addAction('Set scan center / size / spacing…', lambda checked=False, p=page: edit_geometry(p))
+            menu_button.setMenu(menu); menu_button.setPopupMode(Q.QToolButton.ToolButtonPopupMode.InstantPopup)
+            page.layout().itemAt(0).layout().addWidget(menu_button)
+        tabs = page.body.findChild(Q.QTabWidget)
+        if tabs:
+            for index in range(tabs.count()):
+                panel = tabs.widget(index)
+                if tabs.tabText(index) != 'Maps' or not hasattr(panel, '_cards'): continue
+                selector = Q.QComboBox(); selector.addItems(['Both maps', 'Contact Z only', 'Current only'])
+                selector.setToolTip('Choose one large map or compare both')
+                tabs.setCornerWidget(selector)
+                def choose(value, panel=panel):
+                    """Change map visibility without clearing acquired results."""
+                    for n, card in enumerate(panel._cards): card.setVisible(value == 0 or n == value - 1)
+                    panel._reflow()
+                selector.currentIndexChanged.connect(choose)
+                tabs.currentChanged.connect(lambda value, selector=selector, index=index: selector.setVisible(value == index))
+                selector.setVisible(tabs.currentIndex() == index)
+            tabs.setCurrentIndex(int(self.store.value(name + '/tab', 0)))
+        if hasattr(page, 'setup_toggle') and self.store.value(name + '/setup_hidden', False, type=bool): page.setup_toggle.click()
     def save(self):
         """Persist window geometry and per-experiment split/tab choices."""
         self.store.setValue("compact",self.compact.isChecked())

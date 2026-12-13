@@ -67,7 +67,8 @@ def create_adaptive_page(app, *, it=False):
         def __init__(self, app):
             super().__init__(app,self.recording_name,"")
             self.fields = {}
-            self.experiment.params = AdaptiveITParameters() if it else AdaptiveParameters()
+            if not self.experiment.active and not self.experiment.params.attempts:
+                self.experiment.params = AdaptiveITParameters() if it else AdaptiveParameters()
             root = QtWidgets.QHBoxLayout(self.body)
             root.setContentsMargins(0,0,0,0)
             left = QtWidgets.QWidget(); setup = _vbox(left)
@@ -254,11 +255,10 @@ def create_adaptive_page(app, *, it=False):
                 for col,value in enumerate([row+1,*[f'{v:g}' for v in a['xy']],f"{a['objective_na']:.5g}" if a.get('valid') else '—',a['reason']+'; '+a['selection_reason']]):
                     self.decisions.setItem(row,col,QtWidgets.QTableWidgetItem(str(value)))
 
-        def on_samples(self,samples):
+        def render_batch(self,samples,batch):
             """Route raw samples once and redraw maps only when decisions change."""
             e=self.experiment
-            if not e.active: return
-            update=e.tick_samples(samples)
+            update=batch.update
             self._show_update(update)
             self.approve_button.setVisible(e.active and e.phase in {'approval','tilt_approval'})
             self.approve_button.setEnabled(e.active and e.phase in {'approval','tilt_approval'})

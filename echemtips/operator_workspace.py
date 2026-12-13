@@ -80,7 +80,7 @@ class OperatorWorkspace(QtCore.QObject):
         a.resume_button.setVisible(paused and a.backend.capabilities.pause_resume)
         self.state.setToolTip((reason or 'Ready for a new experiment') + suffix)
         self.state.setStyleSheet('padding: 4px 10px; font-weight: bold;' + ('color: #a95e06;' if a.settings.mode == 'Simulation' else ''))
-        for page in a.pages.values():
+        for page in a.pages.loaded.values():
             if hasattr(page, 'experiment_key') and page.experiment_key:
                 layout = page.body.layout()
                 setup = getattr(page, "setup_panel", None) or (layout.itemAt(0).widget() if layout and layout.count() else None)
