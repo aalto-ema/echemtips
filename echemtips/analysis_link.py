@@ -186,13 +186,26 @@ class LinkedTraces(Q.QWidget):
             z=_match(m._contact_cache)
         if z: parts.append(f"Contact Z ≈ {z['value']:.3g} µm")
         area=_match(w.area_panel.results)
+        if area:
+            w.area_panel.table.setCurrentCell(w.area_panel.results.index(area),0)
         if area.get("diameter_um") is not None:
             parts.append(f"Estimated Ø {area['diameter_um']:.3g} µm")
         review=w.science.quality_by_pixel.get(pixel)
         if review: parts.append(review)
         if pixel in w.science.excluded: parts.append("Excluded from metrics")
         self.note.setText(" · ".join(parts))
-        self.note.setToolTip(json.dumps(site.get("measurement_program",site),indent=2,default=str))
+        details = dict(program=site.get("measurement_program",site))
+        from .science_ui import METRICS, IT, _label
+        report = w.science.report
+        if report.get("mode") in (METRICS,IT):
+            row = _match(report["rows"])
+            if row:
+                details["metrics"] = row
+                details["metric_settings"] = report["options"]
+                key = w.science.metric.currentData()
+                if isinstance(row.get(key), (int,float)):
+                    self.note.setText(self.note.text()+f" · {_label(key)} {row[key]:.4g} (Quantify)")
+        self.note.setToolTip(json.dumps(details,indent=2,default=str))
         self.plot.export_context.update(site=site,contact_z=z,review=review)
 
 def _average(curves):

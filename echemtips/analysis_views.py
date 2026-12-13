@@ -287,6 +287,9 @@ class MapPanel(QtWidgets.QWidget):
         self.acquired.setToolTip("Restore recorded map selection on the current reference scale. Processing and XY crop stay active.")
         controls.addWidget(self.acquired, 4, 0)
         self.acquired.hide()
+        self.selection_status = label("", "muted")
+        controls.addWidget(self.selection_status,4,1,1,2)
+        self.selection_status.hide()
         layout.addLayout(controls)
         self.notice = label("Open a scan recording with physical grid metadata.", "muted", word_wrap=True)
         layout.addWidget(self.notice)
@@ -329,7 +332,9 @@ class MapPanel(QtWidgets.QWidget):
         self.channel.setCurrentIndex(max(0, self.channel.findData("current1_na")))
         self.channel.blockSignals(False)
         p = dataset.metadata.get("parameters") or {}
-        self.acquired.setVisible(bool(p.get("attempts") or "map_potential_v" in p))
+        saved = bool(p.get("attempts") or "map_potential_v" in p or "step_hold_s" in p)
+        self.acquired.setVisible(saved)
+        self.selection_status.setVisible(saved)
         self.restore_acquired()
 
     def restore_acquired(self):
@@ -365,11 +370,22 @@ class MapPanel(QtWidgets.QWidget):
             self.cycle.setCurrentIndex(0)
             self.direction.setCurrentIndex(0)
         del blockers
+        self._recorded_selection = self._selection()
         self.refresh()
+
+    def _selection(self):
+        name = self.statistic.currentText()
+        if name == "Recorded adaptive objective": return (name,)
+        settings = (name,self.channel.currentData())
+        if name == "CV at potential":
+            settings += (self.potential.value(), self.direction.currentIndex(), self.cycle.currentData())
+        return settings
 
     def refresh(self, *_args):
         """Render visited physical cells; never fill missing samples with zero."""
         self.points = []
+        self.selection_status.setText("Recorded selection" if self._selection() == getattr(self,"_recorded_selection",None)
+                                      else "Custom selection")
         self.changed.emit()
         self.crop_button.setText('Crop XY (on)…' if self.crop_bounds else 'Crop XY…')
         self.crop_button.setToolTip(f'XY bounds (µm): {self.crop_bounds}' if self.crop_bounds else 'Full recorded grid')

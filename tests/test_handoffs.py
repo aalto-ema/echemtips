@@ -88,6 +88,11 @@ class Handoffs(unittest.TestCase):
                 app.processEvents()
                 time.sleep(.01)
             self.assertEqual(len(w.map_panel.points),4)
+            self.assertEqual(w.map_panel.selection_status.text(),'Recorded selection')
+            w.map_panel.potential.setValue(.1111)
+            self.assertEqual(w.map_panel.selection_status.text(),'Custom selection')
+            w.map_panel.restore_acquired()
+            self.assertEqual(w.map_panel.selection_status.text(),'Recorded selection')
             recipe=portable(capture(w))
             folder=Path(root)/'report'
             self.assertEqual(report(path,folder,recipe,manual=[1]),[])

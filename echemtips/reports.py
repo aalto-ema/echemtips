@@ -17,11 +17,14 @@ def capture(w):
     m=w.map_panel
     q=w.science
     p=w.dataset.metadata.get("parameters") or {}
+    condition=(w.dataset.metadata.get('analysis_condition') or {}).get('id')
     it='step_hold_s' in p
     specific=q.mode.currentText()==('I–t metrics' if it else 'CV / LSV metrics')
     recipe=dict(kind='echemtips-analysis-recipe',schema=1,experiment=w.source_dataset.experiment,
         waveform=p.get('waveform'),polarity=(w.source_dataset.metadata.get('settings') or {}).get('polarity_convention'),
-        condition=state['condition'],condition_name=(w.dataset.metadata.get('analysis_condition') or {}).get('name'),
+        condition=condition,condition_program=(w.source_dataset.metadata['parameters']['recipes'][condition]
+                                               if condition is not None else None),
+        condition_name=(w.dataset.metadata.get('analysis_condition') or {}).get('name'),
         smoothing_window=w.smoothing_window.value() if w.smoothing_enabled.isChecked() else 1,
         smoothing_method=w.smoothing_method.currentData(),polynomial_order=w.smoothing_order.value(),
         reference_config=state['reference_config'],area_config=state['area_config'],
@@ -107,6 +110,12 @@ def generate(path,folder,recipe,manual=(),source=None):
     if (source.experiment!=recipe['experiment'] or
         (meta.get('settings') or {}).get('polarity_convention')!=recipe['polarity']):
         raise ValueError('Different experiment or polarity')
+    condition=recipe['condition']
+    if condition is not None:
+        programs=(meta.get('parameters') or {}).get('recipes',[])
+        if not (isinstance(condition,int) and 0 <= condition < len(programs)
+                and programs[condition] == recipe.get('condition_program')):
+            raise ValueError('Different combinatorial measurement program')
     opts={k:recipe[k] for k in ('condition','smoothing_method','smoothing_window','polynomial_order','area_config','reference_config')}
     job=LoadRecording(0,path,source=source,**opts)
     ds,cycles,groups=job.prepare()

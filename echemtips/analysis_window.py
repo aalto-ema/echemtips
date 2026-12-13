@@ -486,6 +486,9 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         self.original_cycles = getattr(task, "original_cycles", [])
         self.model_cycles = getattr(task, 'model_cycles', self.original_cycles)
         if not task.reprocessing:
+            with QtCore.QSignalBlocker(self.cycle_search), QtCore.QSignalBlocker(self.cv_view):
+                self.cycle_search.clear()
+                self.cv_view.setCurrentIndex(0)
             recipes = (task.source.metadata.get("parameters") or {}).get("recipes", [])
             self.condition_selector.blockSignals(True)
             self.condition_selector.clear()
@@ -498,6 +501,7 @@ class AnalysisWindow(QtWidgets.QMainWindow):
                     self.explorer.y_signal, self.map_panel.channel, self.cv_current,
                     self.map_panel.direction, self.map_panel.cycle,
                     self.movie_panel.kind, self.movie_panel.channel, self.movie_panel.cycle, self.movie_panel.leg)
+        previous_leg = self.map_panel.direction.currentIndex()
         previous_map = (self.map_panel.statistic.currentText(), self.map_panel.potential.value())
         old_ref = getattr(self, "_map_reference", {})
         self._map_reference = self.dataset.metadata.get("analysis_reference") or {}
@@ -511,6 +515,8 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         for control, text in zip(controls, previous):
             control.setCurrentText(text)
         if task.reprocessing:
+            if 0 <= previous_leg < self.map_panel.direction.count():
+                self.map_panel.direction.setCurrentIndex(previous_leg)
             self.map_panel.statistic.setCurrentText(previous_map[0])
             native = (previous_map[1] - old_ref.get("offset_v", 0)) / old_ref.get("sign", 1)
             self.map_panel.potential.setValue(native*self._map_reference.get("sign",1) + self._map_reference.get("offset_v",0))
@@ -565,6 +571,8 @@ class AnalysisWindow(QtWidgets.QMainWindow):
                 if not self.workspace.pending: self.science.run()
             elif meta.get("scan_grid"): view = self.map_panel
             elif self.cycles: view = self.cv_tab
+            elif self.dataset.experiment.lower() == "watch position" and "z_um" in self.dataset.columns:
+                self.explorer.y_signal.setCurrentIndex(self.explorer.y_signal.findData("z_um"))
             elif self.dataset.experiment.lower() == "approach":
                 self.explorer.x_signal.setCurrentIndex(self.explorer.x_signal.findData("z_um"))
             self.tabs.setCurrentWidget(view)
