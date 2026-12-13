@@ -85,6 +85,17 @@ outside the current selection. The plotted-data export uses the active view.
 Opening a recording for interactive analysis still requires room in memory
 for the sample matrix.
 
+Finalized native scans can include a `landing_ranges` table with zero-based
+pixel IDs and half-open sample ranges. `recording_io.native_landing` reads
+one landing in order. It falls back to scanning committed blocks for files
+without a matching index. Readers can ignore this optional acceleration table.
+
+For an offline storage exercise from the repository root run
+`python -m scripts.check_native_recording`. It generates temporary data,
+checks an aborted checkpoint with an unpublished tail, reads one landing and
+checks the raw CSV row count. A simulated interruption does not verify recovery
+after an actual power loss or a driver failure.
+
 ## CSV columns
 
 Every value is numeric. Column order is stable for schema version 2.

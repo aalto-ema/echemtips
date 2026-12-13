@@ -90,6 +90,24 @@ workspace and export provenance. Applying an area assigns one endpoint area to
 the entire landing; it cannot reconstruct area changes within a CV or pulse.
 Smoothing, if selected, affects the currents used for density, but not detection.
 
+## Register reviewed SEM footprints
+
+1. In **Area / detachment → SEM image…**, open an image with known,
+   square pixel calibration. Enter **nm per pixel** for this image at its
+   current resolution.
+2. Match at least three noncollinear hop centres to the image by selecting
+   a hop and clicking its centre. Check orientation and use several
+   additional landmarks. Three points can fit an affine transform exactly
+   even when the correspondence is wrong. Verify other sites independently.
+3. Select each identifiable hop, position and resize the ellipse around
+   the visible footprint, then choose **Accept ellipse**. Skip ambiguous
+   sites. The projected ellipse area is an approximation. Overlap, tilt,
+   drying and distortions can bias it.
+4. **Save and use areas…** writes a new JSON with calibration, landmarks,
+   reviewed ellipses and areas. Check the registration and use **Detect /
+   apply**. Missing areas remain unnormalized. Keep the image, area file
+   and original recording together.
+
 ## Passive control-app diagnostic
 
 After a recording closes, use **Analysis → Experimental landing diameters (last

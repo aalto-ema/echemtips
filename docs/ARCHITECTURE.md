@@ -15,10 +15,18 @@ pages can be pinned/unpinned/reordered. The library never invokes experiment
 start/stop methods. Global active navigation resolves the running experiment
 from execution keys, not the selected page or favorites.
 
-Existing pages remain eagerly constructed because acquisition and settings
-paths currently use their instances even when not visible. Lazy construction
-should follow separation of those paths from page widgets; do not skip safety
-or state updates merely because a page has not been opened.
+Control builds the monitor and motion pages at launch. The page catalog
+constructs other views on first selection and retains them. Iterate over
+`pages.loaded` for view updates to avoid building unrelated pages.
+Use the experiment registry for execution state, including hidden methods.
+
+The Qt polling loop schedules `supervision.advance` for state progression.
+It passes acquisition-time context to the renderer. `tag_tail` retains
+sample identities across final drains. Keep protocol timing in the backend.
+`program.py` shares waveform and pulse definitions across spatial strategies.
+`analysis_jobs.LoadRecording.prepare` and `map_values.calculate_map` serve
+both interactive Analysis and report generation. Use identical input and
+selection settings when comparing reports with interactive results.
 
 ## Runtime layers
 

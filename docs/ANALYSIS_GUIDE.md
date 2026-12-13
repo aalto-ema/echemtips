@@ -23,6 +23,54 @@ Dense traces use display-only extrema-preserving reduction. Quantitative
 calculations and exports use full-resolution arrays. Loading is not out-of-core:
 large files and processed copies can still exceed available RAM.
 
+## Review a scan from Control
+
+1. Choose **File → Recording browser…** to search the selected directory by
+   session, sample, pipette, electrolyte or method. **Preview / compare**
+   loads up to six subsampled Current 1 traces. Open individual files for
+   quantitative analysis. Alternatively, **File → Create synthetic scan…**
+   writes a labelled 4 × 4 CV, LSV or I–t training recording to a folder
+   you select and opens it without connecting an instrument.
+2. Check the status strip for interruption, warnings and processing. The
+   opening view depends on the experiment. A single I–t run can show the
+   inferred surface program when its timing is unambiguous. Choose **Whole
+   recording** to include travel. In combinatorial runs check the selected
+   condition before interpreting a map.
+3. On **Hop maps**, compare the potential, chronological leg and cycle with
+   Control. **As acquired** restores the recorded selection where available.
+   Reference conversion, smoothing and XY crop stay active. The recorded
+   adaptive objective uses the stored scores in nA independently of those
+   current transformations. Choose a custom current statistic to recalculate.
+   Treat missing values as unavailable and inspect the underlying trace.
+4. Enable **Link traces** and click a landing. Inspect the surface, approach
+   or retraction. The detail follows available area and quality results.
+   Hover for the program and previously calculated metrics. Metrics use
+   **Quantify** settings, which can differ from the selected map.
+5. Select **Compare regions…**. Drag or resize rectangles A and B on the
+   displayed coordinates. Compare counts, medians, means, sample standard
+   deviations, distributions and mean responses where available. Manual
+   exclusions apply to both. The rectangles may overlap.
+
+## Export and repeat an analysis
+
+1. Apply processing, select the condition and set the map. Review the
+   **Quantify** channel, cycle and segment or pulse separately.
+2. Choose **Export → PDF report, figures and tables…**. Check the recipe,
+   optional quality exclusions and color limits. Choose a parent directory.
+   Each report gets a new directory. Inspect `report.pdf`, the PNG and SVG
+   figures, available CSV tables and `processing.json` for selections,
+   exclusions, transformations and missing outputs. XY crop affects maps.
+   Metrics cover the selected condition and cycle. Review metadata and local
+   paths before sharing reports.
+3. **Export → Save reusable analysis recipe…** stores settings for compatible
+   recordings. Keep manual pixel exclusions and imported per-landing areas
+   with the individual recording. Use a single report for those areas.
+4. Choose **Export → Batch reports from recipe…**, a recipe and input files.
+   Mismatched experiments, polarity, waveforms or combinatorial programs
+   are rejected. Verify electrolyte, reference and sample compatibility
+   yourself. Processing runs one file at a time. Stop takes effect after
+   the current recording. Read the queue details for errors and omissions.
+
 ## Explore and measure
 
 **Time range / baseline** uses recorded elapsed time, not a clock reset per hop.

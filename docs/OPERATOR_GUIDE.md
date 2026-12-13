@@ -30,6 +30,63 @@ Plot controls, buffers and rolling windows affect display only; recording remain
 full-rate. The selected current units do not change threshold or saved-data units.
 See [Settings](SETTINGS_REFERENCE.md).
 
+## Try a complete session in Simulation
+
+1. Select **Simulation**, connect and choose **Session → New session…**.
+   Enter a recognizable name. **Change sample…** and **Change pipette…**
+   update future annotations. Confirm the ID in **Characterize pipette**
+   before saving a profile. **Pipette history…** searches by that ID.
+   You can also leave session details blank and start directly.
+2. In **Watch current**, check the idle signal at the intended approach
+   potential. On **Approach + CV**, choose **Preset → Check idle baseline…**.
+   Control checks up to five seconds of recent idle data within 2 mV of E1.
+   The report counts samples at or beyond the magnitude threshold, including
+   the DC offset. **Check baseline** indicates a recent excursion. It leaves
+   Start available. Verify the amplifier gain and filter yourself.
+3. Review the waveform and contact settings. **Review setup** helps locate
+   invalid fields. On Start, read **Run review**, edit **Sample and pipette**
+   if needed and check **Sequence** and **Parameters**. Cancel to revise the
+   setup. A valid configuration still requires operator judgement.
+4. After the test, choose **Preset → Use this setup for…** and select
+   **Scan hopping + CV**. Check the proposed changes before loading them.
+   Configure the destination grid separately. Use **Center, size and hop
+   spacing…** to anchor a scan to commanded XY, reverse either axis or make
+   a square. By default the endpoints stay fixed. Exact equal spacing adjusts
+   the dimensions to fit whole hops. Review the final bounds including the
+   marker. Rebuild any combinatorial assignments after changing the grid.
+5. Enable **View → Switch to monitoring layout on Start** and run a short scan.
+   **Overview** pairs landing quality, contact Z or response with a selectable
+   trace. Use **Show setup** to bring back the form. Review flags are advisory.
+   The change in contact Z includes topography. An adaptive baseline change
+   also includes differences between sites. Neither value corrects the data.
+6. Open **Results…** on the experiment page to inspect the saved outcome,
+   analyse the file, locate it or repeat with changes. Inspect partial runs
+   and resolve any required instrument recovery before a new start.
+7. Use **Session → Recording browser / repeat…** to filter existing recordings.
+   **Open session in Analysis…** opens the browser with the session filter.
+   Select one recording to open or up to six for a subsampled Current 1 preview.
+   Check the metadata before reusing a setup, especially for older recordings.
+   A missing or different polarity prevents automatic reuse.
+8. Use **Preset → Save preset…** for a reusable protocol template.
+   **Add to experiment queue** keeps a draft until Control closes.
+   **Session → Experiment queue…** lets you load or remove a draft.
+   Each experiment needs a separate review and Start. Instrument calibration
+   and movement approvals never transfer with a draft.
+
+### Follow progress from another computer
+
+Choose **Session → Publish read-only status…** and select a trusted shared
+folder. Control writes a uniquely named JSON file about every three seconds.
+It carries experiment name, simulation state, recording state, progress,
+sample count and time. Anyone with folder access may see these details.
+Use the receiving computer's normal file sharing permissions.
+
+Run `python -m echemtips.monitor PATH_TO_STATUS_FILE` from an eChemTips
+environment to read one update. A timestamp over 12 seconds old is marked
+stale. Check clock synchronization and folder sync delays. There is no remote
+command channel. Use the instrument computer to make operational decisions.
+Uncheck the menu action to end publication.
+
 ## Choose an experiment
 
 | Experiment | Purpose |
