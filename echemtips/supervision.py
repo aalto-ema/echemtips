@@ -5,6 +5,7 @@ from .experiments import ExperimentState as State
 
 @dataclass
 class Batch:
+    """One state update plus acquisition-time sample context."""
     update: object = None
     stages: list = field(default_factory=list)
 

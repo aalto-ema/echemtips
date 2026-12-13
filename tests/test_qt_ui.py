@@ -390,6 +390,9 @@ class QtLayoutTests(unittest.TestCase):
     def test_context_help_and_removed_clutter(self) -> None:
         window = EChemTipsApp()
         try:
+            self.assertNotIn("Scan hopping + CV",window.pages.loaded)
+            for name in window.pages:
+                window.show_page(name)
             self.assertEqual(
                 {info.accessibleName() for info in window.findChildren(InfoButton)},
                 {"Pipette and electrolyte help", "Current at selected potential help",

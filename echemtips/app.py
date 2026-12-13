@@ -100,7 +100,8 @@ def _smoke_test(app: EChemTipsApp) -> None:
     app.experiment.start(approach_params)
     at_start = Sample(0, 50, 50, 10, 0, 0, 0, 0)
     contact = Sample(1, 50, 50, 68, 0, 0, 3, 0)
-    approach.on_samples([at_start, contact])
+    approach.on_samples([at_start])
+    approach.on_samples([contact])
     for _ in range(3):
         app.experiment._last_tick -= 1
         approach.on_samples([contact])
@@ -113,7 +114,7 @@ def _smoke_test(app: EChemTipsApp) -> None:
     scan_params = ScanHoppingCVParameters(
         x_start_um=40, x_end_um=60, x_points=2, y_start_um=40, y_end_um=60, y_points=2,
         start_z_um=55, end_z_um=80, lateral_rate_um_s=100, approach_rate_um_s=20,
-        retract_rate_um_s=100, cv_scan_rate_v_s=10, cycles=1, map_potential_v=.2,
+        retract_rate_um_s=100, cv_scan_rate_v_s=10, cycles=1, map_potential_v=.2, feedback_mode="magnitude", marker_enabled=False,
     )
     scan.z_plot.clear()
     scan.current_plot.clear()
@@ -140,7 +141,7 @@ def _smoke_test(app: EChemTipsApp) -> None:
     app.scan_it_experiment.start(ScanHoppingITParameters(
         x_start_um=50, x_end_um=50, x_points=1, y_start_um=50, y_end_um=50, y_points=1,
         start_z_um=55, end_z_um=80, lateral_rate_um_s=100, approach_rate_um_s=20,
-        retract_rate_um_s=100, feedback_threshold=2, initial_hold_s=.001,
+        retract_rate_um_s=100, feedback_threshold=.005, feedback_mode="magnitude", marker_enabled=False, initial_hold_s=.001,
         step_hold_s=.001, return_hold_s=.001,
     ))
     scan_it_samples = 0
@@ -160,8 +161,11 @@ def _smoke_test(app: EChemTipsApp) -> None:
     settings = app.pages["Settings"]
     app.show_page("Settings")
     QtWidgets.QApplication.processEvents()
-    if settings.viewport.verticalScrollBar().maximum() <= 0:
-        raise RuntimeError("Settings content did not exercise its vertical scrollbar at minimum window size")
+    for view in settings.tab_scrolls.values():
+        settings.tabs.setCurrentWidget(view)
+        QtWidgets.QApplication.processEvents()
+        if not view.isVisible() or view.viewport().height() <= 0:
+            raise RuntimeError("Settings tab is inaccessible at minimum window size")
     app.backend.move("Z", 12.0, 2.0)
     app.backend.emergency_stop()
     app.backend.disconnect()

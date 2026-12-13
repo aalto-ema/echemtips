@@ -151,6 +151,7 @@ class LayoutWorkspace(QtCore.QObject):
             menu.addAction("Restore last run settings",_reuse)
             if name != "CV":
                 def check_baseline(checked=False, p=page):
+                    """Show idle current without changing outputs."""
                     try: text = app.operator_workspace.baseline(p.parameters())
                     except ValueError as exc: text = str(exc)
                     Q.QMessageBox.information(p,"Idle baseline · last five seconds",text)

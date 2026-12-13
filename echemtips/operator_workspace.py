@@ -79,7 +79,7 @@ class OperatorWorkspace(QtCore.QObject):
         a.pause_button.setVisible(not paused and a.backend.capabilities.pause_resume)
         a.resume_button.setVisible(paused and a.backend.capabilities.pause_resume)
         self.state.setToolTip((reason or 'Ready for a new experiment') + suffix)
-        self.state.setStyleSheet('padding: 4px 10px; font-weight: bold;' + ('color: #a95e06;' if a.settings.mode == 'Simulation' else ''))
+        self.state.setStyleSheet('padding: 1px 5px; font-weight: bold;' + ('color: #a95e06;' if a.settings.mode == 'Simulation' else ''))
         for page in a.pages.loaded.values():
             if hasattr(page, 'experiment_key') and page.experiment_key:
                 layout = page.body.layout()
@@ -148,6 +148,7 @@ class OperatorWorkspace(QtCore.QObject):
             self.baseline_time = time.monotonic()
 
     def baseline(self, p):
+        """Describe only recent idle data at the requested potential."""
         from .workflow import baseline_report
         if not hasattr(p,"feedback_channel"): return ""
         if time.monotonic()-self.baseline_time > 2:
