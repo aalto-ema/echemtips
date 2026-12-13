@@ -46,6 +46,18 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(self.w.pages['Scan hopping + CV'].start_button.isEnabled())
         self.assertFalse(self.w.pages['Combinatorial scan + CV / LSV'].start_button.isEnabled())
 
+    def test_duplicate_grid_and_offset(self):
+        from echemtips.models import Sample
+        from echemtips.workflow import baseline_report
+        self.w.backend.connect()
+        page = self.w.pages["Scan hopping + CV"]
+        page.x_end.entry.setText(page.x_start.entry.text())
+        page.setup_ui.refresh()
+        self.assertFalse(page.start_button.isEnabled())
+        self.assertIn("duplicate",page.start_button.toolTip().lower())
+        rows = [Sample(i/100,0,0,0,.1,0,-.006,0) for i in range(50)]
+        self.assertIn("50/50",baseline_report(rows,page.parameters()))
+
     def test_setup_lock_and_display_changes(self):
         """Display preferences remain editable while run controls are locked."""
         page = self.w.pages['Scan hopping + CV']

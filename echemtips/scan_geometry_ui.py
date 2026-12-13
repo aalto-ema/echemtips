@@ -25,6 +25,29 @@ def edit_geometry(page):
         for name,value in [('Center X / µm',(x0+x1)/2),('Center Y / µm',(y0+y1)/2),('Width X / µm',abs(x1-x0)),('Width Y / µm',abs(y1-y0)),('Desired hop spacing / µm',5)]:
             field = Q.QDoubleSpinBox(); field.setDecimals(4); field.setRange(-1e6,1e6); field.setValue(value); field.setKeyboardTracking(False)
             controls.append(field); layout.addRow(name,field)
+        reverse = []
+        for axis,descending in (("X",x0>x1),("Y",y0>y1)):
+            check = Q.QCheckBox(f"Reverse {axis}")
+            check.setChecked(descending)
+            layout.addRow(check)
+            reverse.append(check)
+        square = Q.QCheckBox("Square area")
+        layout.addRow(square)
+        def sync_square():
+            controls[3].setEnabled(not square.isChecked())
+            if square.isChecked(): controls[3].setValue(controls[2].value())
+        square.toggled.connect(sync_square)
+        controls[2].valueChanged.connect(sync_square)
+        sample = page.app._sample
+        if page.app.backend.connected and sample and all(math.isfinite(x) for x in (sample.commanded_x_um,sample.commanded_y_um)):
+            for first in (False,True):
+                anchor = Q.QPushButton("Use commanded XY as " + ("first point" if first else "center"))
+                def apply_xy(checked=False,first=first):
+                    for i,value in enumerate((sample.commanded_x_um,sample.commanded_y_um)):
+                        delta = controls[2+i].value()/2 if first else 0
+                        controls[i].setValue(value + (-delta if reverse[i].isChecked() else delta))
+                anchor.clicked.connect(apply_xy)
+                layout.addRow(anchor)
         summary = Q.QLabel(); summary.setWordWrap(True); layout.addRow(summary)
         def preview():
             """Show exact resulting spacing before the geometry is accepted."""
@@ -32,7 +55,7 @@ def edit_geometry(page):
                 values = grid_geometry(*(control.value() for control in controls))
                 dx = (values['x_end']-values['x_start']) / max(1, values['x_points']-1)
                 dy = (values['y_end']-values['y_start']) / max(1, values['y_points']-1)
-                summary.setText(f"{values['x_points']} × {values['y_points']} points · actual spacing X {dx:g}, Y {dy:g} µm. Endpoints are preserved; point count is rounded. Direction is increasing X/Y. Reconfirm combinatorial assignments after grid changes.")
+                summary.setText(f"{values['x_points']} × {values['y_points']} points · actual spacing X {dx:g}, Y {dy:g} µm. Endpoints are preserved; point count is rounded. Reconfirm combinatorial assignments after grid changes.")
             except ValueError as exc: summary.setText(str(exc))
         for control in controls: control.valueChanged.connect(preview)
         preview()
@@ -42,5 +65,9 @@ def edit_geometry(page):
         values = grid_geometry(*(control.value() for control in controls))
         if min(values['x_start'],values['y_start']) < 0 or values['x_end'] > page.app.settings.x_range_um or values['y_end'] > page.app.settings.y_range_um:
             raise ValueError('The proposed region is outside the configured piezo ranges.')
+        for axis,check in zip("xy",reverse):
+            if check.isChecked():
+                a,b = axis+"_start", axis+"_end"
+                values[a],values[b] = values[b],values[a]
         for key,value in values.items(): getattr(page,key).entry.setText(str(value))
     except ValueError as exc: page.app.show_error(str(exc))

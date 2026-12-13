@@ -142,10 +142,19 @@ class LayoutWorkspace(QtCore.QObject):
                     if hasattr(p,"setup_ui"): p.setup_ui.remember()
                     app.toast("Last setup restored. Review the parameters before starting.")
                 menu.addAction("Restore last run settings",_reuse)
+                if name != "CV":
+                    def check_baseline(checked=False, p=page):
+                        try: text = app.operator_workspace.baseline(p.parameters())
+                        except ValueError as exc: text = str(exc)
+                        Q.QMessageBox.information(p,"Idle baseline · last five seconds",text)
+                    menu.addAction("Check idle baseline…",check_baseline)
                 menu.addAction('Save preset…', lambda checked=False, p=page: preset(p, True))
                 menu.addAction('Load preset…', lambda checked=False, p=page: preset(p, False))
                 if hasattr(page, 'x_points'):
                     from .scan_geometry_ui import edit_geometry
+                    geometry = Q.QPushButton("Center, size and hop spacing…")
+                    geometry.clicked.connect(lambda checked=False,p=page: edit_geometry(p))
+                    setup.widget().layout().insertWidget(1,geometry)
                     menu.addAction('Set scan center / size / spacing…', lambda checked=False, p=page: edit_geometry(p))
                 menu_button.setMenu(menu); menu_button.setPopupMode(Q.QToolButton.ToolButtonPopupMode.InstantPopup)
                 page.layout().itemAt(0).layout().addWidget(menu_button)

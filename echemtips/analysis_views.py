@@ -257,6 +257,7 @@ class MapPanel(QtWidgets.QWidget):
         self.channel, self.statistic, self.palette = QtWidgets.QComboBox(), QtWidgets.QComboBox(), QtWidgets.QComboBox()
         self.statistic.addItems(("Mean", "Minimum", "Maximum", "Std deviation", "CV at potential", "Surface I–t mean"))
         self.statistic.addItem('Contact Z (surface estimate)')
+        self.statistic.addItem("Pulse mean")
         self.palette.addItems(("viridis", "plasma", "cividis", "inferno"))
         self.potential = QtWidgets.QDoubleSpinBox(); self.potential.setRange(-100, 100); self.potential.setDecimals(4); self.potential.setSuffix(" V")
         self.potential.setKeyboardTracking(False)
@@ -347,7 +348,7 @@ class MapPanel(QtWidgets.QWidget):
         if adaptive:
             self.statistic.addItem(score)
         self.statistic.setCurrentText(score if adaptive else "CV at potential" if self.cv_groups or
-            "map_potential_v" in p else "Surface I–t mean" if "step_hold_s" in p else "Mean")
+            "map_potential_v" in p else "Pulse mean" if "step_hold_s" in p else "Mean")
         key = "current2_na" if p.get("objective_channel") == "Current 2" else "current1_na"
         self.channel.setCurrentIndex(max(0, self.channel.findData(key)))
         try:
@@ -400,15 +401,20 @@ class MapPanel(QtWidgets.QWidget):
                 if channel not in {"current1_na", "current2_na", "current_density1_ma_cm2", "current_density2_ma_cm2"}: raise AnalysisError("Choose a current or current-density channel for CV potential maps.")
                 self.points = prepare_frames(self.dataset, self.cv_groups, channel=channel, cycle=self.cycle.currentData(),
                                              leg=self.direction.currentIndex(), axis=[self.potential.value()]).points(0)
-            elif self.statistic.currentText() == 'Surface I–t mean':
+            elif self.statistic.currentText() in ("Pulse mean", "Surface I–t mean"):
                 from .analysis_frames import it_surface_rows
                 from .analysis_tools import hop_selections
                 coordinates = {p['scan_pixel']: p for p in self.dataset.metadata.get('scan_grid', {}).get('pixels', [])}
                 for group in self.hop_groups or hop_selections(self.dataset):
                     match = it_surface_rows(self.dataset, group)
                     if match is None or group.pixel not in coordinates: continue
-                    rows, _ = match
+                    rows, origin = match
                     values = rows.matrix[:, rows.columns.index(channel)]
+                    if self.statistic.currentText() == "Pulse mean":
+                        from .program import pulses
+                        steps = pulses(self.dataset.metadata["parameters"])
+                        local = (rows.matrix[:, rows.columns.index("elapsed_s")]-origin) % sum(s[1] for s in steps)
+                        values = values[(local >= steps[0][1]) & (local < steps[0][1]+steps[1][1])]
                     values = values[np.isfinite(values)]
                     if len(values):
                         pixel = coordinates[group.pixel]
@@ -457,6 +463,8 @@ class MapPanel(QtWidgets.QWidget):
             missing = len(pixels) - len(self.points)
             self.notice.setText(f"{len(self.points)}/{len(pixels)} usable hops · {missing} blank (unmeasured, excluded, incomplete, or outside selected waveform). " + ("Validated surface I–t program mean; ambiguous programs remain blank." if self.statistic.currentText() == 'Surface I–t mean' else "Selected chronological segment and cycle; adjacent samples interpolated, never extrapolated. Average mode uses only available complete cycles." if cv else
                 "Whole-hop statistics include approach and retract; these are not isolated surface data or confirmed contact Z.") + " Click a visited cell to inspect its trace.")
+            if self.statistic.currentText() == "Pulse mean":
+                self.notice.setText(f"{len(self.points)}/{len(pixels)} sites · mean over pulse holds across cycles. Timing inferred from E1 transitions.")
             if objective:
                 self.notice.setText(f"{len(self.points)} valid recorded objectives · original nA values, independent of processing. See Quantify → Adaptive replay for landing order.")
             elif cv and (self.dataset.metadata.get("parameters") or {}).get("map_potential_v") is None:

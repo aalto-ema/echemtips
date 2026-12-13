@@ -293,6 +293,7 @@ def install_planner(page, layout, default_card, preview_card):
     box = Q.QVBoxLayout(card.body)
     summary = label('Configure recipes before starting.', word_wrap=True); box.addWidget(summary)
     edit = button('Plan recipes and assignments…', lambda: open_plan())
+    page.edit_recipes = edit
     box.addWidget(edit); layout.insertWidget(2, card)
 
     def parameters():
@@ -326,6 +327,7 @@ def install_planner(page, layout, default_card, preview_card):
 
     def sync():
         """Keep the shared-program controls and plan summary unambiguous."""
+        if hasattr(page, "setup_ui"): page.setup_ui.timer.start()
         if page._recipe_plan:
             recipes, assignment, _ = page._recipe_plan
             counts = Counter(assignment)

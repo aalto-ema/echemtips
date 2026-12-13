@@ -1072,6 +1072,8 @@ class ManagedExperimentPage(BasePage):
         if self.app.recorder.active:
             raise BackendError("Stop the current recording before starting an experiment.")
         workspace = getattr(self.app, "operator_workspace", None)
+        errors = parameters.validate(self.app.settings)
+        if errors: raise ValueError("\n".join(errors))
         if workspace is not None and not workspace.review(self, parameters):
             return False
         watch = self.app.pages.get("Watch current")
@@ -1095,6 +1097,7 @@ class ManagedExperimentPage(BasePage):
             self._last_form = (self.app.settings.polarity_convention,form_values(self))
         except (ValueError,TypeError,AttributeError):
             self._last_form = None
+        self.last_parameters = asdict(parameters)
         self._run_start = time.monotonic()
         self.state_label.setText("Starting")
         self.detail_label.setText("Preparing the FPGA/simulation sequence.")
@@ -2440,12 +2443,12 @@ class EChemTipsApp(QtWidgets.QMainWindow):
 
     def pause_host(self) -> None:
         """Request acknowledged operator pause and show the outcome."""
-        try: self.require_connection(); self.backend.pause(); self.toast("Host execution paused", "warning")
+        try: self.require_connection(); self.backend.pause(); self.operator_paused=True; self.toast("Host execution paused", "warning")
         except (BackendError, RuntimeError, OSError) as exc: self.show_error(str(exc))
 
     def resume_host(self) -> None:
         """Request resume without overriding FPGA feedback pause."""
-        try: self.require_connection(); self.backend.resume(); self.toast("Host execution resumed", "success")
+        try: self.require_connection(); self.backend.resume(); self.operator_paused=False; self.toast("Host execution resumed", "success")
         except (BackendError, RuntimeError, OSError) as exc: self.show_error(str(exc))
 
     def end_current_waypoint(self) -> None:
@@ -2515,6 +2518,8 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         except BackendError as exc: self._set_connection_ui(False); self.show_error(str(exc))
 
     def _set_connection_ui(self, connected: bool) -> None:
+        self.operator_paused = False
+        if hasattr(self,"operator_workspace"): self.operator_workspace.recent.clear()
         self.connection_dot.setStyleSheet(f"color:{COLORS['success'] if connected else COLORS['muted']};")
         notes: list[str] = []
         if connected and not self.backend.motion_available: notes.append("monitoring only")
@@ -2544,7 +2549,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
         for key,entry in MANAGED.items():
             page = self.pages[entry.name]
             ready = not workspace.reason() if workspace else connected and not self.any_experiment_active and not self.recorder.active
-            page.start_button.setEnabled(ready and (not getattr(page,"combinatorial",False) or bool(page._recipe_plan)))
+            page.start_button.setEnabled(ready and not getattr(getattr(page,"setup_ui",None),"problem","") and (not getattr(page,"combinatorial",False) or bool(page._recipe_plan)))
             page.stop_button.setEnabled(self.experiments[key].active)
         diagnostic_busy = any(getattr(self.pages.get(name), "is_busy", False) for name in ("Preflight", "Characterize pipette"))
         for name in ("Preflight", "Characterize pipette"):
@@ -2753,6 +2758,7 @@ class EChemTipsApp(QtWidgets.QMainWindow):
             self.toast("Emergency stop sent", "danger")
 
     def _consume_acquired(self, samples: list[Sample], *, finalize: bool = True) -> None:
+        if hasattr(self, "operator_workspace"): self.operator_workspace.observe(samples)
         for name in ("Adaptive hopping + CV / LSV", "Adaptive hopping + I-t", "Scan hopping + CV", "Scan hopping + I-t", "Combinatorial scan + CV / LSV", "Combinatorial scan + I-t"):
             page = self.pages.get(name)
             if page is not None: page.on_samples(samples)

@@ -13,12 +13,14 @@ class OperatorWorkspace(QtCore.QObject):
         super().__init__(app)
         self.app = app
         self.events = deque(maxlen=2000)
+        self.recent = deque(maxlen=20000)
+        self.baseline_time = 0.
         self.last_sample = None
         self.last_update = None
         self.recovery_required = False
-        self.state = Q.QLabel('Disconnected')
+        self.state = app.mode_badge
         self.state.setAccessibleName('Instrument readiness and recording status')
-        app.menuBar().setCornerWidget(self.state)
+        app.execution_label.hide()
         menu = app.menuBar().addMenu('Instrument')
         menu.addAction('Event history / support report…', self.history)
         menu.addAction('Measured / commanded position details…', self.readback_details)
@@ -71,7 +73,11 @@ class OperatorWorkspace(QtCore.QObject):
             if recording:
                 try: suffix += f" · {recording.stat().st_size/1e6:.2f} MB"
                 except OSError: pass
-        self.state.setText(f'{a.settings.mode.upper()} · {state}{recording_state}')
+        self.state.setText(f'{state}{recording_state}' if a.backend.connected else "")
+        a.connection_label.setToolTip(a.execution_label.text())
+        paused = "paused" in a.execution_label.text().lower() or getattr(a,"operator_paused",False)
+        a.pause_button.setVisible(not paused and a.backend.capabilities.pause_resume)
+        a.resume_button.setVisible(paused and a.backend.capabilities.pause_resume)
         self.state.setToolTip((reason or 'Ready for a new experiment') + suffix)
         self.state.setStyleSheet('padding: 4px 10px; font-weight: bold;' + ('color: #a95e06;' if a.settings.mode == 'Simulation' else ''))
         for page in a.pages.values():
@@ -80,9 +86,13 @@ class OperatorWorkspace(QtCore.QObject):
                 setup = getattr(page, "setup_panel", None) or (layout.itemAt(0).widget() if layout and layout.count() else None)
                 if setup: setup.setEnabled(not page.experiment.active)
                 if hasattr(page, 'start_button'):
-                    problem = reason
+                    issue = getattr(getattr(page,"setup_ui",None),"problem","")
+                    problem = reason or issue
                     if getattr(page, 'combinatorial', False) and not page._recipe_plan:
                         problem = problem or 'Configure the recipe plan first'
+                    if page.state_label.text() in ("Ready","Check setup","Unavailable"):
+                        page.state_label.setText("Check setup" if issue else "Unavailable" if problem else "Ready")
+                        page.state_label.setToolTip(problem)
                     page.start_button.setEnabled(not problem)
                     page.start_button.setToolTip(problem or 'Start the configured experiment')
         sample = a._sample
@@ -129,6 +139,21 @@ class OperatorWorkspace(QtCore.QObject):
             lines.append(f'{axis.upper()}: measured {measured:.4g} µm; commanded {command}')
         Q.QMessageBox.information(self.app, 'Latest position snapshot', '\n'.join(lines) + '\n\nA difference is not automatically a fault; check calibration and settling. This is a snapshot, not a live control.')
 
+    def observe(self, samples):
+        """Only collect recent idle measurements. Never set outputs for diagnostics."""
+        if self.app.any_experiment_active or self.app.recorder.active:
+            self.recent.clear()
+        elif samples:
+            self.recent.extend(samples)
+            self.baseline_time = time.monotonic()
+
+    def baseline(self, p):
+        from .workflow import baseline_report
+        if not hasattr(p,"feedback_channel"): return ""
+        if time.monotonic()-self.baseline_time > 2:
+            return "No recent idle baseline."
+        return baseline_report(self.recent, p)
+
     def review(self, page, params):
         """Review optional annotations and hardware safety in one start dialog."""
         if self.recovery_required: raise ValueError(self.reason())
@@ -149,6 +174,12 @@ class OperatorWorkspace(QtCore.QObject):
         summary += "\n" + " → ".join(phases) + "\n" + estimate
         if self.app.settings.mode != 'Simulation':
             summary += '\n\nConfirm wiring, safe travel path and polarity before starting.'
+        baseline = self.baseline(params)
+        if baseline: summary += "\n\n" + baseline
+        last = getattr(page,"last_parameters",{})
+        if last:
+            changes = [k.replace("_"," ") for k,v in values.items() if last.get(k)!=v and k in last]
+            if changes: summary += "\nChanged since last run · " + ", ".join(changes)
         from .experiment_details import request_details
         details = request_details(self.app, summary, json.dumps(values, indent=2, default=str), program=params)
         if details is None: return False

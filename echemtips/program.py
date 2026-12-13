@@ -65,7 +65,7 @@ def preview(p, settings):
     elif hasattr(p,"execution_point_count"):
         parts.append(f"{p.point_count} sites + {p.execution_point_count-p.point_count} marker · ΔXY {p.spacing_um[0]:g} × {p.spacing_um[1]:g} µm")
         duration = p.estimated_known_duration_s()
-        parts.append(f"≈ {duration/60:.1f} min + first move and approach")
+        parts.append((f"≈ {duration:.1f} s" if duration < 60 else f"≈ {duration/60:.1f} min") + " + first move and approach")
     elif duration:
         parts.append(f"Program {duration:g} s" + (" + travel" if approach else ""))
     if duration>0 and math.isfinite(duration):

@@ -13,6 +13,7 @@ class SetupPanel(QtCore.QObject):
         self.small = None
         self.summaries = []
         self.reference = {}
+        self.problem = ""
         self.timer = QtCore.QTimer(self, singleShot=True, interval=350)
         self.timer.timeout.connect(self.refresh)
         for card in scroll.widget().findChildren(Card):
@@ -24,6 +25,12 @@ class SetupPanel(QtCore.QObject):
                 if all(w is not None for w,_ in items):
                     self.grids.append((grid,sorted(items,key=lambda pair:pair[1])))
             self._section(card,fields)
+        self.jump = Q.QToolButton()
+        self.jump.setText("Review setup")
+        self.jump.hide()
+        self.jump.clicked.connect(self.reveal)
+        if hasattr(page,"status"):
+            page.status.action_layout.addWidget(self.jump)
         self.preview = label("", "muted", word_wrap=True)
         layout = scroll.widget().layout()
         if isinstance(layout,Q.QVBoxLayout):
@@ -36,6 +43,24 @@ class SetupPanel(QtCore.QObject):
             signal.connect(self._queue)
         scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         scroll.viewport().installEventFilter(self)
+
+    def reveal(self):
+        """Reveal the setup, including folded fields, without issuing commands."""
+        if self.page.setup_toggle.isChecked():
+            self.page.setup_toggle.click()
+        if getattr(self.page, "combinatorial", False) and (
+            "recipe" in self.problem.lower() or "combinatorial" in self.problem.lower()):
+            self.page.edit_recipes.click()
+            return
+        for button in self.scroll.findChildren(Q.QToolButton):
+            if button.accessibleName().startswith("Collapse or expand"):
+                button.setChecked(False)
+        self.scroll.verticalScrollBar().setValue(0)
+        for f in self.scroll.findChildren(Field):
+            if f.caption_text.lower() in self.problem.lower() and f.isEnabled():
+                self.scroll.ensureWidgetVisible(f)
+                f.entry.setFocus()
+                break
 
     def _widgets(self, parent):
         return [w for t in (Q.QLineEdit,Q.QComboBox,Q.QCheckBox) for w in parent.findChildren(t)
@@ -83,7 +108,7 @@ class SetupPanel(QtCore.QObject):
 
     def refresh(self):
         """Debounce planning calculations so typing does not move keyboard focus."""
-        if not self.scroll.isVisible() or self.page.experiment.active: return
+        if self.page.experiment.active: return
         for fields,summary in self.summaries:
             summary.setText(" · ".join(f"{f.caption_text} {f.entry.text()} {f.unit_label.text()}" for f in fields
                                        if f.entry.text() and not f.isHidden() and f.isEnabled()) or "Optional")
@@ -91,11 +116,6 @@ class SetupPanel(QtCore.QObject):
             f.entry.setStyleSheet("border-left: 3px solid #009486" if f.entry.text()!=old else "")
             f.entry.setToolTip("Preset value " + old)
         try:
-            if any(not f.entry.text().strip() for f in self.scroll.findChildren(Field)
-                   if f.isVisible() and f.isEnabled() and "blank" not in f.caption_text.lower()
-                   and "optional" not in f.caption_text.lower()):
-                self.preview.clear()
-                return
             fields = self.scroll.findChildren(Field)
             try:
                 for f in fields: f._previewing=True
@@ -103,13 +123,20 @@ class SetupPanel(QtCore.QObject):
             finally:
                 for f in fields: f._previewing=False
             if hasattr(p,"point_count") and p.point_count>100000: raise ValueError("Check grid size")
-            if hasattr(p,"region_confirmed"): p.region_confirmed = True  # preview copy only
+
             errors = p.validate(self.page.app.settings)
+            self.problem = errors[0] if errors else ""
             phases, note = preview(p,self.page.app.settings)
             self.preview.setText(errors[0] if errors else note + "\n" + " → ".join(phases))
             self.preview.setToolTip(" → ".join(phases))
         except (ValueError,TypeError,ArithmeticError,IndexError) as exc:
-            self.preview.setText(str(exc))
+            self.problem = str(exc) or "Check numeric fields"
+            self.preview.setText(self.problem)
+        self.jump.setVisible(bool(self.problem))
+        self.jump.setToolTip(self.problem)
+        self.preview.setStyleSheet("color:#b45309;" if self.problem else "")
+        if hasattr(self.page.app, "operator_workspace"):
+            self.page.app.operator_workspace.refresh()
 
     def eventFilter(self, obj, event):
         """Reflow on viewport changes, retaining original spans for wide screens."""

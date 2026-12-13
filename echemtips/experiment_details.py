@@ -95,11 +95,22 @@ class DetailsDialog(Q.QDialog):
             tabs.addTab(review, 'Run review')
             if program is not None:
                 tabs.addTab(_sequence(program), 'Sequence')
+            tabs.setCurrentWidget(review)
+            tabs.setTabText(0, "Sample and pipette")
+            review.setPlainText(summary + "\n\n" + " · ".join(str(values.get(k)) for k in
+                ("sample", "pipette_id", "electrolyte", "atmosphere") if values.get(k)))
+            snapshot = Q.QPlainTextEdit(parameters)
+            snapshot.setReadOnly(True)
+            tabs.addTab(snapshot, "Parameters")
             # Hardware safety information remains visible before accepting.
-            warning = Q.QLabel(summary); warning.setWordWrap(True)
+            warning = Q.QLabel("Confirm wiring, safe travel path and polarity before starting.")
+            warning.setWordWrap(True)
             warning_scroll = Q.QScrollArea(); warning_scroll.setWidgetResizable(True)
             warning_scroll.setWidget(warning); warning_scroll.setMaximumHeight(130)
-            layout.insertWidget(0, warning_scroll)
+            if "Confirm wiring" in summary:
+                layout.insertWidget(0, warning_scroll)
+            else:
+                warning_scroll.deleteLater()
         self.save_defaults = Q.QCheckBox('Save these values as defaults')
         self.save_defaults.setChecked(defaults); layout.addWidget(self.save_defaults)
         buttons = Q.QDialogButtonBox(Q.QDialogButtonBox.StandardButton.Ok | Q.QDialogButtonBox.StandardButton.Cancel)
