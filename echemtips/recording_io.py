@@ -28,12 +28,23 @@ class H5Stream:
             self.file.attrs["committed"] = 0
             self.file.attrs["slot"] = 0
             self.pending = []
+            self.offset = 0
+            self.ranges = []
+            self.pixel = columns.index("scan_pixel") if "scan_pixel" in columns else None
         except Exception:
             self.file.close()
             raise
 
     def writerow(self, row):
         """Keep native double precision, including acquisition timestamps."""
+        if self.pixel is not None:
+            tag = int(row["scan_pixel"])
+            offset = self.offset
+            if self.ranges and self.ranges[-1][0] == tag:
+                self.ranges[-1][2] += 1
+            else:
+                self.ranges.append([tag,offset,offset+1])
+            self.offset += 1
         self.pending.append([row[k] for k in self.columns])
         if len(self.pending) >= 1024:
             self.flush()
@@ -59,6 +70,9 @@ class H5Stream:
         self.file.create_dataset(key,data=np.frombuffer(json.dumps(metadata).encode(),dtype="u1"),compression="gzip")
         self.file.flush()
         self.file.attrs.modify("slot",slot)
+        if self.ranges and metadata.get('status') in ('complete','aborted') and "landing_ranges" not in self.file:
+            self.file.create_dataset("landing_ranges",data=np.asarray(self.ranges,dtype="i8"),fletcher32=True)
+            self.file.attrs["indexed_rows"]=self.offset
         self.file.flush()
 
     def close(self):
@@ -182,3 +196,26 @@ def recover_progress(path, columns, matrix, metadata, count=None):
             metadata["scan_grid"] = DataRecorder._scan_grid_metadata(SimpleNamespace(attempts=params["attempts"]))
     except (OSError, KeyError, TypeError, ValueError, IndexError) as exc:
         warnings.append(f"Partial progress log could not be fully recovered ({exc}).")
+
+def native_landing(path,pixel):
+    """Read just one landing in acquisition order, with bounded legacy fallback."""
+    if not isinstance(pixel,int) or pixel<0: raise ValueError('Expected a nonnegative scan_pixel')
+    with _library().File(path,'r') as f:
+        columns,count,metadata=_read_header(f)
+        col=columns.index('scan_pixel')
+        data=f['samples']
+        parts=[]
+        if 'landing_ranges' in f and f.attrs.get('indexed_rows',-1)==count:
+            for tag,start,stop in f['landing_ranges'][:]:
+                if tag!=pixel: continue
+                if not 0<=start<stop<=count: raise ValueError('Invalid native landing range')
+                rows=data[start:stop]
+                if not np.all(rows[:,col]==pixel): raise ValueError('Native index and sample tags disagree')
+                parts.append(rows)
+        else:
+            for start in range(0,count,8192):
+                block=data[start:min(start+8192,count)]
+                match=block[block[:,col]==pixel]
+                if len(match): parts.append(match)
+    if not parts: raise ValueError('No samples for this scan_pixel')
+    return columns,np.concatenate(parts),metadata
