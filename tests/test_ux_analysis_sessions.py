@@ -26,6 +26,29 @@ class AnalysisSessionTests(unittest.TestCase):
         self.assertFalse(window.loading)
         self.assertIsNotNone(window.dataset)
 
+    def test_acquired_selection_and_status(self):
+        import json
+        with tempfile.TemporaryDirectory() as folder:
+            path = write_scan(folder)
+            sidecar = path.with_suffix(".json")
+            meta = json.loads(sidecar.read_text())
+            meta["status"] = "aborted"
+            meta["parameters"].update(map_potential_v=.2, map_segment=1, map_cycle=1)
+            sidecar.write_text(json.dumps(meta))
+            window = AnalysisWindow(path)
+            try:
+                self.wait(window)
+                panel = window.map_panel
+                self.assertIs(window.tabs.currentWidget(), panel)
+                self.assertIn("Aborted", window.recording_info.text())
+                self.assertEqual(panel.direction.currentIndex(), 1)
+                self.assertAlmostEqual(panel.points[0]["value"], .4)
+                panel.potential.setValue(.3)
+                panel.restore_acquired()
+                self.assertEqual(panel.potential.value(), .2)
+            finally:
+                window.close()
+
     def test_original_table_and_session(self):
         """Retain source table and restore smoothing/map/movie settings."""
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {'ECHEMTIPS_SETTINGS_PATH': str(Path(folder)/'settings.json')}):

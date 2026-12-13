@@ -282,6 +282,10 @@ class MapPanel(QtWidgets.QWidget):
         controls.addWidget(self.three_d, 3, 2)
         for control in (self.relative_xy, self.flatten, self.height):
             control.toggled.connect(self.refresh)
+        self.acquired = button("As acquired", self.restore_acquired)
+        self.acquired.setToolTip("Restore recorded map selection on the current reference scale. Processing and XY crop stay active.")
+        controls.addWidget(self.acquired, 4, 0)
+        self.acquired.hide()
         layout.addLayout(controls)
         self.notice = label("Open a scan recording with physical grid metadata.", "muted", word_wrap=True)
         layout.addWidget(self.notice)
@@ -323,6 +327,43 @@ class MapPanel(QtWidgets.QWidget):
                 self.channel.addItem(signal_label(column), column)
         self.channel.setCurrentIndex(max(0, self.channel.findData("current1_na")))
         self.channel.blockSignals(False)
+        p = dataset.metadata.get("parameters") or {}
+        self.acquired.setVisible(bool(p.get("attempts") or "map_potential_v" in p))
+        self.restore_acquired()
+
+    def restore_acquired(self):
+        """Use recorded CV settings or the original adaptive score, never a refitted prediction."""
+        if self.dataset is None:
+            return
+        p = self.dataset.metadata.get("parameters") or {}
+        adaptive = bool(p.get("attempts"))
+        prefix = "objective_" if adaptive else "map_"
+        blockers = [QtCore.QSignalBlocker(w) for w in
+                    (self.statistic, self.channel, self.potential, self.direction, self.cycle)]
+        score = "Recorded adaptive objective"
+        index = self.statistic.findText(score)
+        if index >= 0:
+            self.statistic.removeItem(index)
+        if adaptive:
+            self.statistic.addItem(score)
+        self.statistic.setCurrentText(score if adaptive else "CV at potential" if self.cv_groups or
+            "map_potential_v" in p else "Surface I–t mean" if "step_hold_s" in p else "Mean")
+        key = "current2_na" if p.get("objective_channel") == "Current 2" else "current1_na"
+        self.channel.setCurrentIndex(max(0, self.channel.findData(key)))
+        try:
+            self.potential.setValue(float(p.get(prefix + "potential_v", 0)))
+            self.direction.setCurrentIndex(int(p.get(prefix + "segment", 0)))
+            number = int(p.get(prefix + "cycle", 1))
+            idx = self.cycle.findData(number)
+            if idx < 0 and prefix + "cycle" in p:
+                self.cycle.addItem(f"Cycle {number} (unavailable)", number)
+                idx = self.cycle.count()-1
+            self.cycle.setCurrentIndex(max(0,idx))
+        except (ValueError,TypeError,OverflowError):
+            self.potential.setValue(0)
+            self.cycle.setCurrentIndex(0)
+            self.direction.setCurrentIndex(0)
+        del blockers
         self.refresh()
 
     def refresh(self, *_args):
@@ -335,14 +376,23 @@ class MapPanel(QtWidgets.QWidget):
         contact = self.statistic.currentText() == 'Contact Z (surface estimate)'
         for widget in (self.flatten, self.height, self.three_d): widget.setVisible(contact)
         self.three_d.setEnabled(False)
-        self.channel.setEnabled(not contact)
+        objective = self.statistic.currentText() == "Recorded adaptive objective"
+        self.channel.setEnabled(not (contact or objective))
         from .analysis_topography import contact_points, transform_points, scan_origin, set_xy_labels
         self.potential.setVisible(cv); self.direction.setVisible(cv); self.cycle.setVisible(cv)
         if self.dataset is None: return
         try:
             if "scan_pixel" not in self.dataset.columns: raise AnalysisError("This recording has no scan_pixel channel.")
             channel = 'z_um' if contact else self.channel.currentData()
-            if contact:
+            if objective:
+                p = self.dataset.metadata["parameters"]
+                channel = "current2_na" if p.get("objective_channel") == "Current 2" else "current1_na"
+                self.points = [dict(scan_pixel=a["scan_pixel"], x_um=a["xy"][0], y_um=a["xy"][1],
+                                    value=a["objective_na"], samples=1)
+                               for a in p["attempts"] if a.get("valid") and a.get("objective_na") is not None]
+                if not self.points:
+                    raise AnalysisError("No valid recorded objectives. Inspect the adaptive decision log.")
+            elif contact:
                 if self._contact_cache is None:
                     self._contact_cache = contact_points(self.dataset, self.cv_groups, self.hop_groups)
                 self.points = list(self._contact_cache)
@@ -407,6 +457,10 @@ class MapPanel(QtWidgets.QWidget):
             missing = len(pixels) - len(self.points)
             self.notice.setText(f"{len(self.points)}/{len(pixels)} usable hops · {missing} blank (unmeasured, excluded, incomplete, or outside selected waveform). " + ("Validated surface I–t program mean; ambiguous programs remain blank." if self.statistic.currentText() == 'Surface I–t mean' else "Selected chronological segment and cycle; adjacent samples interpolated, never extrapolated. Average mode uses only available complete cycles." if cv else
                 "Whole-hop statistics include approach and retract; these are not isolated surface data or confirmed contact Z.") + " Click a visited cell to inspect its trace.")
+            if objective:
+                self.notice.setText(f"{len(self.points)} valid recorded objectives · original nA values, independent of processing. See Quantify → Adaptive replay for landing order.")
+            elif cv and (self.dataset.metadata.get("parameters") or {}).get("map_potential_v") is None:
+                self.notice.setText("Custom CV selection · " + self.notice.text())
             if contact:
                 self.notice.setText(f'{len(self.points)}/{len(pixels)} usable landings. '+
                     'Contact Z uses explicit metadata or median stationary surface Z (an estimate, not an exact contact timestamp). Sources: '+ '; '.join(self.map.export_context['z_sources'])+'. '+

@@ -145,6 +145,9 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         side_layout = QtWidgets.QVBoxLayout(panel)
         side_layout.addWidget(self.subtitle_label)
         main_layout.insertLayout(0, title_row)
+        self.recording_info = label("", "muted", word_wrap=True)
+        self.recording_info.setTextFormat(QtCore.Qt.TextFormat.PlainText)
+        main_layout.addWidget(self.recording_info)
         metrics = QtWidgets.QGridLayout()
         metrics.setSpacing(8)
         self.metric_labels: dict[str, QtWidgets.QLabel] = {}
@@ -282,6 +285,7 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         splitter.addWidget(self.cv_plot)
         splitter.setStretchFactor(1, 1)
         layout.addWidget(splitter, 1)
+        self.cv_tab = tab
         self.tabs.addTab(tab, "CV / LSV")
 
     def _build_table_tab(self) -> None:
@@ -487,6 +491,9 @@ class AnalysisWindow(QtWidgets.QMainWindow):
                     self.explorer.y_signal, self.map_panel.channel, self.cv_current,
                     self.map_panel.direction, self.map_panel.cycle,
                     self.movie_panel.kind, self.movie_panel.channel, self.movie_panel.cycle, self.movie_panel.leg)
+        previous_map = (self.map_panel.statistic.currentText(), self.map_panel.potential.value())
+        old_ref = getattr(self, "_map_reference", {})
+        self._map_reference = self.dataset.metadata.get("analysis_reference") or {}
         previous = [control.currentText() for control in controls] if task.reprocessing else []
         bounds, baseline = self.explorer.bounds, self.explorer.baseline
         if task.reprocessing:
@@ -497,6 +504,9 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         for control, text in zip(controls, previous):
             control.setCurrentText(text)
         if task.reprocessing:
+            self.map_panel.statistic.setCurrentText(previous_map[0])
+            native = (previous_map[1] - old_ref.get("offset_v", 0)) / old_ref.get("sign", 1)
+            self.map_panel.potential.setValue(native*self._map_reference.get("sign",1) + self._map_reference.get("offset_v",0))
             self.explorer.bounds, self.explorer.baseline = bounds, baseline
             self.explorer.refresh()
         mode = self.dataset.metadata.get("analysis_processing", {})
@@ -522,6 +532,35 @@ class AnalysisWindow(QtWidgets.QMainWindow):
         self.context_label.setToolTip("\n".join(map(str,warnings)))
         if warnings:
             self.context_label.setText(self.context_label.text() + " · " + str(warnings[0]))
+        meta = self.source_dataset.metadata
+        p = meta.get("parameters") or {}
+        status = meta.get("status", "unknown")
+        items = [self.dataset.path.stem, str(status).capitalize()]
+        if p.get("attempts"):
+            attempts = p["attempts"]
+            valid = sum(bool(a.get("valid")) for a in attempts)
+            items.append(f"{valid}/{len(attempts)} valid · {len(attempts)-valid} to review")
+        elif meta.get("scan_grid"):
+            items.append(f"{len(self.groups.get('hops', []))} recorded sites in selection")
+        items.append("Smoothed" if mode else "Original currents")
+        items.append(str((meta.get("settings") or {}).get("polarity_convention", "Legacy polarity")))
+        if reference: items.append(reference["target_label"])
+        if warnings: items.append("Review recording warnings")
+        self.recording_info.setText("  ·  ".join(items))
+        self.recording_info.setToolTip(self.context_label.text())
+        self.recording_info.setStyleSheet("color:#b45309;" if warnings or status not in ("complete","unknown") else "")
+        if not task.reprocessing:
+            from .science_ui import COMPARE
+            view = self.explorer_tab
+            if p.get("recipes") and self.science.mode.findText(COMPARE)>=0:
+                view = self.science
+                self.science.mode.setCurrentText(COMPARE)
+                if not self.workspace.pending: self.science.run()
+            elif meta.get("scan_grid"): view = self.map_panel
+            elif self.cycles: view = self.cv_tab
+            elif self.dataset.experiment.lower() == "approach":
+                self.explorer.x_signal.setCurrentIndex(self.explorer.x_signal.findData("z_um"))
+            self.tabs.setCurrentWidget(view)
         if hasattr(self, "workspace"): self.workspace.loaded()
 
     def _reset_processing(self):

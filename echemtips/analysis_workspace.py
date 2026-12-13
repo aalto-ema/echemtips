@@ -35,6 +35,7 @@ class AnalysisWorkspace(QtCore.QObject):
         for prefix, widget, names in (
             ('explorer', w.explorer, ('provider', 'selection', 'x_signal', 'y_signal')),
             ('map', w.map_panel, ('channel', 'statistic', 'potential', 'direction', 'cycle', 'palette', 'relative_xy', 'flatten', 'height')),
+            ('science', w.science, ('mode','channel','cycle','segment','bounds','low','high','at','baseline','fit','threshold','strategy','step')),
             ('movie', w.movie_panel, ('kind', 'channel', 'cycle', 'leg', 'count', 'stride', 'fps', 'hold', 'colour', 'palette', 'low', 'high', 'excluded', 'relative_xy'))):
             result.update({prefix + '.' + name: getattr(widget, name) for name in names})
         return result
